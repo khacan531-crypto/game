@@ -225,8 +225,8 @@
       armorPen: 0.975,
       woodPen: 0.80,
       hsMult: 4.0,
-      rpm: 41,
-      cycleTime: 1.42,
+      rpm: 65,
+      cycleTime: 0.88,
       auto: false,
       magSize: 5,
       reserveMax: 30,
@@ -612,32 +612,42 @@
       }
     } else if (weaponId === 'knife') {
       const sw = Math.sin(slashSwing * Math.PI);
-      const kx = -0.02 - sw * 0.22, ky = 0.02 + sw * 0.04, kz = -0.14 - sw * 0.14;
+      const kx = 0.045 - sw * 0.24, ky = 0.008 + sw * 0.03, kz = -0.11 - sw * 0.14;
       const kry = sw * 1.1, krz = 0.35 + sw * 0.65;
-      pushPart(kx, ky - 0.02, kz + 0.05, 0.3, kry, krz, 0.026, 0.11, 0.036, COL_DARK, 0.3);
-      pushPart(kx + 0.01, ky + 0.045, kz + 0.06, 0, kry, krz, 0.036, 0.036, 0.018, COL_AMBER, 0.85);
-      pushPart(kx - 0.02, ky - 0.01, kz - 0.05, -0.35, kry, krz, 0.012, 0.045, 0.11, COL_GOLD1, 0.95);
-      pushPart(kx - 0.045, ky + 0.03, kz - 0.13, -0.85, kry, krz, 0.010, 0.034, 0.10, COL_GOLD2, 0.98);
-      pushPart(kx + 0.01, ky - 0.03, kz + 0.07, 0, kry * 0.5, 0, 0.066, 0.066, 0.082, COL_GLOVE, 0.18);
-      pushPart(kx + 0.04, ky - 0.085, kz + 0.20, 0.24, -0.18, 0, 0.070, 0.070, 0.23, COL_SLEEVE, 0.08);
+      if (!global.KarambitModel) {
+        pushPart(kx, ky - 0.02, kz + 0.05, 0.3, kry, krz, 0.026, 0.11, 0.036, COL_DARK, 0.3);
+        pushPart(kx + 0.01, ky + 0.045, kz + 0.06, 0, kry, krz, 0.036, 0.036, 0.018, COL_AMBER, 0.85);
+        pushPart(kx - 0.02, ky - 0.01, kz - 0.05, -0.35, kry, krz, 0.012, 0.045, 0.11, COL_GOLD1, 0.95);
+        pushPart(kx - 0.045, ky + 0.03, kz - 0.13, -0.85, kry, krz, 0.010, 0.034, 0.10, COL_GOLD2, 0.98);
+        pushPart(kx + 0.01, ky - 0.03, kz + 0.07, 0, kry * 0.5, 0, 0.066, 0.066, 0.082, COL_GLOVE, 0.18);
+        pushPart(kx + 0.04, ky - 0.085, kz + 0.20, 0.24, -0.18, 0, 0.070, 0.070, 0.23, COL_SLEEVE, 0.08);
+      } else {
+        // Mathematically collinear glove -> wrist -> long forearm sleeve along +Z axis of (rx=0.32, ry=+0.36): dir=(+0.334, -0.315, +0.888)
+        const hx = kx - 0.028, hy = ky - 0.004, hz = kz + 0.008;
+        const armRx = 0.32, armRy = 0.36 + kry * 0.35, armRz = 0.12;
+        const dx = Math.sin(armRy) * Math.cos(armRx);
+        const dy = -Math.sin(armRx);
+        const dz = Math.cos(armRy) * Math.cos(armRx);
+        pushPart(hx,             hy,             hz,             armRx, armRy, armRz, 0.068, 0.048, 0.092, COL_GLOVE,  0.18);
+        pushPart(hx + dx * 0.06, hy + dy * 0.06, hz + dz * 0.06, armRx, armRy, armRz, 0.060, 0.048, 0.068, COL_GLOVE,  0.14);
+        pushPart(hx + dx * 0.22, hy + dy * 0.22, hz + dz * 0.22, armRx, armRy, armRz, 0.068, 0.058, 0.300, COL_SLEEVE, 0.08);
+      }
     } else if (weaponId === 'hegrenade' || weaponId === 'flashbang' || weaponId === 'smokegrenade') {
       // CS2 Hand-Held Grenade Canister with Pin & Throw Pull-Back animation!
       const sw = Math.sin(slashSwing * Math.PI);
       const gx = -0.01, gy = 0.01 + sw * 0.06, gz = -0.08 + sw * 0.16;
-      const bodyCol = weaponId === 'hegrenade' ? COL_HE_OLIVE : (weaponId === 'flashbang' ? COL_FL_BODY : COL_SM_BODY);
-      const bandCol = weaponId === 'hegrenade' ? COL_HE_RED : (weaponId === 'flashbang' ? COL_FL_BLUE : COL_SM_GREEN);
-      const isHE = weaponId === 'hegrenade';
-      // Canister / Frag body
-      pushPart(gx, gy, gz, 0.15, 0, 0.1, isHE ? 0.078 : 0.064, isHE ? 0.095 : 0.135, isHE ? 0.078 : 0.064, bodyCol, 0.35);
-      // Colored identification band
-      pushPart(gx, gy + 0.01, gz, 0.15, 0, 0.1, isHE ? 0.082 : 0.068, 0.022, isHE ? 0.082 : 0.068, bandCol, 0.45);
-      // Fuse cap & safety lever spoon
-      pushPart(gx, gy + (isHE ? 0.062 : 0.082), gz, 0.15, 0, 0.1, 0.032, 0.032, 0.032, COL_DARK, 0.6);
-      pushPart(gx + 0.042, gy + 0.02, gz, 0.15, 0, -0.25, 0.014, 0.095, 0.024, COL_STEEL, 0.7);
-      // Chrome pin ring
-      pushPart(gx - 0.035, gy + (isHE ? 0.065 : 0.085), gz, 0, 0, 0, 0.032, 0.032, 0.012, COL_CHROME, 0.9);
+      if (!global.GrenadeModels) {
+        const bodyCol = weaponId === 'hegrenade' ? COL_HE_OLIVE : (weaponId === 'flashbang' ? COL_FL_BODY : COL_SM_BODY);
+        const bandCol = weaponId === 'hegrenade' ? COL_HE_RED : (weaponId === 'flashbang' ? COL_FL_BLUE : COL_SM_GREEN);
+        const isHE = weaponId === 'hegrenade';
+        pushPart(gx, gy, gz, 0.15, 0, 0.1, isHE ? 0.078 : 0.064, isHE ? 0.095 : 0.135, isHE ? 0.078 : 0.064, bodyCol, 0.35);
+        pushPart(gx, gy + 0.01, gz, 0.15, 0, 0.1, isHE ? 0.082 : 0.068, 0.022, isHE ? 0.082 : 0.068, bandCol, 0.45);
+        pushPart(gx, gy + (isHE ? 0.062 : 0.082), gz, 0.15, 0, 0.1, 0.032, 0.032, 0.032, COL_DARK, 0.6);
+        pushPart(gx + 0.042, gy + 0.02, gz, 0.15, 0, -0.25, 0.014, 0.095, 0.024, COL_STEEL, 0.7);
+        pushPart(gx - 0.035, gy + (isHE ? 0.065 : 0.085), gz, 0, 0, 0, 0.032, 0.032, 0.012, COL_CHROME, 0.9);
+      }
       // Right hand holding canister
-      pushHands(null, 0, 0, gx + 0.01, gy - 0.045, gz + 0.03);
+      pushHands(null, 0, 0, gx + 0.012, gy - 0.045, gz + 0.028);
     } else if (weaponId === 'c4') {
       // Tactical CS2 C4 Explosive Package with Keypad & Blinking Red LED!
       const blink = ((performance.now() % 600) < 280);

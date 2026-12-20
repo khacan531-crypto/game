@@ -320,7 +320,18 @@
       this.ak47Mesh = global.AK47Model ? global.AK47Model.buildGLMesh(gl) : null;
       this.gunMeshes = global.GunPackModels ? global.GunPackModels.buildAll(gl) : {};
       if (this.ak47Mesh) this.gunMeshes.ak47 = this.ak47Mesh;
+      this.karambitMesh = global.KarambitModel ? global.KarambitModel.buildGLMesh(gl) : null;
+      if (this.karambitMesh) this.gunMeshes.knife = this.karambitMesh;
+      if (global.GrenadeModels) {
+        const he = global.GrenadeModels.buildHEHeld(gl);
+        const fl = global.GrenadeModels.buildFlashHeld(gl);
+        const sm = global.GrenadeModels.buildSmokeHeld(gl);
+        if (he && he.held) this.gunMeshes.hegrenade = { body: he.held, mag: null, bolt: null };
+        if (fl && fl.held) this.gunMeshes.flashbang = { body: fl.held, mag: null, bolt: null };
+        if (sm && sm.held) this.gunMeshes.smokegrenade = { body: sm.held, mag: null, bolt: null };
+      }
       this.enemyMesh = global.EnemyModel ? global.EnemyModel.buildGLMeshParts(gl) : null;
+      this.ctMesh = global.CTModel ? global.CTModel.buildGLMeshParts(gl) : null;
       this.quality = 'medium'; // Native 1:1 crisp resolution (no fractional pixel-crawl!)
       this.maxDecals = 110;
       this.maxParticles = 70;
@@ -796,7 +807,7 @@
       this.drawCube(this.tmpMat2, col, spec, this.textures.white, false);
     }
 
-    drawEnemyMeshPart(part, lx, ly, lz, rx, ry, rz, col) {
+    drawEnemyMeshPart(part, lx, ly, lz, rx, ry, rz, col, paletteTex) {
       if (!part || !part.count) return;
       const gl = this.gl;
       Mat4.composeTRS(lx, ly, lz, rx, ry, rz, 1, 1, 1, this.tmpMat);
@@ -809,9 +820,10 @@
         gl.uniform1f(this.litLoc.uUnlit, 0.0);
         this.lastUnlit = 0.0;
       }
-      if (this.lastBoundTex !== this.enemyMesh.paletteTex) {
-        gl.bindTexture(gl.TEXTURE_2D, this.enemyMesh.paletteTex);
-        this.lastBoundTex = this.enemyMesh.paletteTex;
+      const tex = paletteTex || (this.enemyMesh && this.enemyMesh.paletteTex);
+      if (tex && this.lastBoundTex !== tex) {
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        this.lastBoundTex = tex;
       }
       gl.drawArrays(gl.TRIANGLES, 0, part.count);
     }
@@ -967,18 +979,20 @@
       const flinchX = (bot.hitFlash > 0 ? 0.28 : 0) - (bot.shootKick || 0) * 0.45;
       const kick = bot.shootKick || 0;
 
-      // Custom Uploaded Enemy 3D Character Model (Two-Handed CS2 Rifle-Aiming Stance!)
-      if (isEnemy && this.enemyMesh) {
-        const parts = this.enemyMesh.parts;
+      // Custom Uploaded 3D Character Models (CT = Desert Special Ops GLB, T = Terrorist GLB, Two-Handed CS2 Rifle Stance!)
+      const charMesh = isCT ? this.ctMesh : this.enemyMesh;
+      if (charMesh) {
+        const parts = charMesh.parts;
+        const palTex = charMesh.paletteTex;
         const tint = 1.0 + flash * 1.4;
         this.cTemp[0] = tint; this.cTemp[1] = tint; this.cTemp[2] = tint; this.cTemp[3] = alpha;
         const crouchLegY = bot.crouching ? -0.14 : 0;
         const isReloading = bot.reloadTimer > 0;
 
-        this.drawEnemyMeshPart(parts.legL, parts.legL.pivot[0], parts.legL.pivot[1] + legLift + crouchLegY, parts.legL.pivot[2], strideL, 0, 0, this.cTemp);
-        this.drawEnemyMeshPart(parts.legR, parts.legR.pivot[0], parts.legR.pivot[1] + legLift + crouchLegY, parts.legR.pivot[2], strideR, 0, 0, this.cTemp);
-        this.drawEnemyMeshPart(parts.torso, 0, ty, 0, 0, 0, 0, this.cTemp);
-        this.drawEnemyMeshPart(parts.head, parts.head.pivot[0], parts.head.pivot[1] + ty, parts.head.pivot[2], flinchX, 0, 0, this.cTemp);
+        this.drawEnemyMeshPart(parts.legL, parts.legL.pivot[0], parts.legL.pivot[1] + legLift + crouchLegY, parts.legL.pivot[2], strideL, 0, 0, this.cTemp, palTex);
+        this.drawEnemyMeshPart(parts.legR, parts.legR.pivot[0], parts.legR.pivot[1] + legLift + crouchLegY, parts.legR.pivot[2], strideR, 0, 0, this.cTemp, palTex);
+        this.drawEnemyMeshPart(parts.torso, 0, ty, 0, 0, 0, 0, this.cTemp, palTex);
+        this.drawEnemyMeshPart(parts.head, parts.head.pivot[0], parts.head.pivot[1] + ty, parts.head.pivot[2], flinchX, 0, 0, this.cTemp, palTex);
 
         // Two-handed rifle + arms rig: subtle run sway, shooting recoil kick, reload tilt, flash blind!
         let rigRx = kick * 0.22;
@@ -993,10 +1007,11 @@
           rigRx = 0.22 * rp; rigRy = -0.25 * rp; rigRz = 0.48 * rp; rigYOff -= 0.06 * rp;
         }
         const wp = parts.weaponRig;
-        this.drawEnemyMeshPart(wp, wp.pivot[0], wp.pivot[1] + ty + rigYOff, wp.pivot[2] + rigZOff, rigRx, rigRy, rigRz, this.cTemp);
+        this.drawEnemyMeshPart(wp, wp.pivot[0], wp.pivot[1] + ty + rigYOff, wp.pivot[2] + rigZOff, rigRx, rigRy, rigRz, this.cTemp, palTex);
 
-        // Render high-detail GLB weapon held directly inside the enemy's two-handed weaponRig!
-        const botGunMesh = (this.gunMeshes && this.gunMeshes[bot.weaponId]) || this.ak47Mesh;
+        // Render high-detail GLB weapon held directly inside the character's two-handed weaponRig!
+        const fallbackGun = isCT ? ((this.gunMeshes && this.gunMeshes.m4a1s) || this.ak47Mesh) : this.ak47Mesh;
+        const botGunMesh = (this.gunMeshes && this.gunMeshes[bot.weaponId]) || fallbackGun;
         if (botGunMesh) {
           Mat4.composeTRS(wp.pivot[0], wp.pivot[1] + ty + rigYOff, wp.pivot[2] + rigZOff, rigRx, rigRy, rigRz, 1, 1, 1, this.tmpMat);
           Mat4.multiply(this.botRootMat, this.tmpMat, this.tmpMat3);
@@ -1094,13 +1109,25 @@
     }
 
     renderGrenadesAndSmokes(grenades, smokes) {
-      // Flying Grenades
+      // Flying Grenades (3D GLB models for HE / Flashbang / Smoke!)
       if (grenades && grenades.length > 0) {
         for (let i = 0; i < grenades.length; i++) {
           const g = grenades[i];
-          const col = g.type === 'he' ? COL_NADE_HE : (g.type === 'flash' ? COL_NADE_FL : COL_NADE_SM);
-          Mat4.composeTRS(g.x, g.y, g.z, g.spin, g.spin * 0.7, 0, 0.11, 0.17, 0.11, this.tmpMat);
-          this.drawCube(this.tmpMat, col, 0.45, this.textures.white, false);
+          const gKey = g.type === 'he' ? 'hegrenade' : (g.type === 'flash' ? 'flashbang' : 'smokegrenade');
+          const gMesh = this.gunMeshes && this.gunMeshes[gKey];
+          if (gMesh) {
+            Mat4.composeTRS(g.x, g.y, g.z, g.spin, g.spin * 0.7, g.spin * 0.4, 1.45, 1.45, 1.45, this.tmpMat);
+            this.drawGLBGunModel(
+              gMesh, this.tmpMat, this.viewProjMat, this.curCamPos,
+              SUN_DIR.x, SUN_DIR.y, SUN_DIR.z, 1.0, 0.0, this.cWhite, 0, 0
+            );
+            this.lastBoundTex = null;
+            this.lastUnlit = -1;
+          } else {
+            const col = g.type === 'he' ? COL_NADE_HE : (g.type === 'flash' ? COL_NADE_FL : COL_NADE_SM);
+            Mat4.composeTRS(g.x, g.y, g.z, g.spin, g.spin * 0.7, 0, 0.11, 0.17, 0.11, this.tmpMat);
+            this.drawCube(this.tmpMat, col, 0.45, this.textures.white, false);
+          }
         }
       }
 
@@ -1222,18 +1249,40 @@
         this.drawCube(this.tmpMat2, part.color, part.spec, this.textures.white, part.unlit);
       }
 
-      // Render high-detail GLB gun model for all 7 firearms (AK-47, M4A1-S, M4A4, MP9, AWP, Deagle, USP-S)!
+      // Render high-detail GLB weapon model for all 7 firearms + Karambit knife!
       const gunMesh = this.gunMeshes && this.gunMeshes[vm.weaponId];
       if (gunMesh) {
-        const isPistol = vm.weaponId === 'deagle' || vm.weaponId === 'usps';
-        const isMP9 = vm.weaponId === 'mp9';
-        const isAWP = vm.weaponId === 'awp';
-        const gx = isPistol ? 0.0 : 0.0;
-        const gy = isPistol ? -0.012 : (isMP9 ? -0.016 : -0.022);
-        const gz = isPistol ? -0.06 : (isMP9 ? 0.02 : (isAWP ? 0.04 : 0.0));
-        const gScale = isPistol ? 1.08 : (isMP9 ? 1.08 : (isAWP ? 1.06 : 1.15));
-        Mat4.composeTRS(gx, gy, gz, 0, 0, 0, gScale, gScale, gScale, this.tmpMat);
-        Mat4.multiply(this.vmRootMat, this.tmpMat, this.tmpMat3);
+        if (vm.weaponId === 'knife') {
+          const sw = Math.sin((vm.slashSwing || 0) * Math.PI);
+          const drawSpin = (vm.drawOffset || 0) * Math.PI * 2.0;
+          // Compact CS2 Karambit reverse-grip horizontal pose: pushed slightly forward so full hand & forearm show clearly
+          const kx =  0.045 - sw * 0.24;
+          const ky =  0.008 + sw * 0.03;
+          const kz = -0.11 - sw * 0.14;
+          const krx = -0.10 - sw * 0.45;
+          const kry = -1.28 + sw * 1.35;
+          const krz = Math.PI + 0.16 + sw * 0.45 + drawSpin;
+          Mat4.composeTRS(kx, ky, kz, krx, kry, krz, 1.35, 1.35, 1.35, this.tmpMat);
+          Mat4.multiply(this.vmRootMat, this.tmpMat, this.tmpMat3);
+        } else if (vm.weaponId === 'hegrenade' || vm.weaponId === 'flashbang' || vm.weaponId === 'smokegrenade') {
+          const sw = Math.sin((vm.slashSwing || 0) * Math.PI);
+          const gx = -0.01;
+          const gy =  0.01 + sw * 0.06;
+          const gz = -0.08 + sw * 0.16;
+          // HELD-FIX viewmodel angles: pitch +12 deg (0.21 rad) tilting fuze slightly toward camera, yaw -28 deg (-0.49 rad) showing pull ring
+          Mat4.composeTRS(gx, gy, gz, 0.21, -0.49, 0.0, 1.18, 1.18, 1.18, this.tmpMat);
+          Mat4.multiply(this.vmRootMat, this.tmpMat, this.tmpMat3);
+        } else {
+          const isPistol = vm.weaponId === 'deagle' || vm.weaponId === 'usps';
+          const isMP9 = vm.weaponId === 'mp9';
+          const isAWP = vm.weaponId === 'awp';
+          const gx = 0.0;
+          const gy = isPistol ? -0.012 : (isMP9 ? -0.016 : -0.022);
+          const gz = isPistol ? -0.06 : (isMP9 ? 0.02 : (isAWP ? 0.04 : 0.0));
+          const gScale = isPistol ? 1.08 : (isMP9 ? 1.08 : (isAWP ? 1.06 : 1.15));
+          Mat4.composeTRS(gx, gy, gz, 0, 0, 0, gScale, gScale, gScale, this.tmpMat);
+          Mat4.multiply(this.vmRootMat, this.tmpMat, this.tmpMat3);
+        }
         this.drawGLBGunModel(
           gunMesh, this.tmpMat3, this.vmProjMat, { x: 0, y: 0, z: 0 },
           0.35, 0.80, 0.48, 0.0, muzzleFlash || 0.0,

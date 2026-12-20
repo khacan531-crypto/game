@@ -189,6 +189,7 @@
         screenShake: 0,
         flashBlind: 0,
         scopeLevel: 0,
+        pendingScope: false,
 
         reloading: false,
         reloadElapsed: 0,
@@ -1840,6 +1841,16 @@
       const p = this.player;
       if (p.scopeLevel === level) return;
       p.scopeLevel = level;
+      if (level > 0) {
+        // Ensure zero residual recoil/punch drift and zero post-scope fire delay
+        p.recoilPitchDeg = 0;
+        p.recoilYawDeg = 0;
+        p.aimPunchPitch = 0;
+        p.aimPunchYaw = 0;
+        p.kickSnapPitch = 0;
+        p.fireCooldown = 0;
+        p.pendingScope = false;
+      }
       this.dom.scopeOverlay.classList.toggle('hidden', level === 0);
     }
 
@@ -1848,6 +1859,12 @@
       if (!p.alive || p.drawTimer > 0.1) return;
       const def = this.getActiveWeapon();
       if (def.hasScope && !p.reloading) {
+        if (p.scopeLevel === 0 && p.fireCooldown > 0.35) {
+          // Still in immediate post-shot recoil kick: queue scope so it opens cleanly & fires immediately
+          p.pendingScope = true;
+          return;
+        }
+        p.pendingScope = false;
         this.setScope((p.scopeLevel + 1) % 3);
         this.audio.playScope();
       } else if (def.isMelee) {
@@ -2316,16 +2333,23 @@
       const totalYawRad = p.yaw + (pat.yaw + spreadRand.x * inaccDeg) * DEG2RAD;
       const bulletDir = Math3D.dirFromAngles(totalYawRad, totalPitchRad);
 
-      p.shotIndex = Math.min(def.pattern.length - 1, p.shotIndex + 1);
-      const nextPat = Weapons.samplePattern(def.id, p.shotIndex, crouchScale);
-      p.recoilPitchDeg = nextPat.pitch;
-      p.recoilYawDeg = nextPat.yaw;
+      const vpRatio = def.viewPunchRatio || 0.45;
+      if (def.hasScope) {
+        // Bolt-action sniper: instant crisp kickSnapPitch only, no delayed spray-pattern recoil carryover into next scope-in
+        p.shotIndex = 0;
+        p.recoilPitchDeg = 0;
+        p.recoilYawDeg = 0;
+        p.aimPunchPitch = 0;
+        p.aimPunchYaw = 0;
+      } else {
+        p.shotIndex = Math.min(def.pattern.length - 1, p.shotIndex + 1);
+        p.recoilPitchDeg = pat.pitch;
+        p.recoilYawDeg = pat.yaw;
+        p.aimPunchPitch = pat.pitch * vpRatio * DEG2RAD;
+        p.aimPunchYaw = pat.yaw * (vpRatio * 0.88) * DEG2RAD;
+      }
       const bloomCap = (def.maxFireBloom || 1.2) * (p.crouching ? 0.72 : 1.0);
       p.fireBloom = Math.min(bloomCap, p.fireBloom + def.inaccuracyFire);
-
-      const vpRatio = def.viewPunchRatio || 0.45;
-      p.aimPunchPitch = pat.pitch * vpRatio * DEG2RAD;
-      p.aimPunchYaw = pat.yaw * (vpRatio * 0.88) * DEG2RAD;
       p.kickSnapPitch = Math.min(0.08, p.kickSnapPitch * 0.35 + (def.kickImpulseDeg || 0.4) * DEG2RAD);
 
       this.audio.playShot(def.id, 1.0);
@@ -2820,6 +2844,11 @@
         }
       }
 
+      if (p.pendingScope && def.hasScope && !p.reloading && p.scopeLevel === 0 && p.fireCooldown <= 0.35) {
+        p.pendingScope = false;
+        this.setScope(1);
+        this.audio.playScope();
+      }
       if (!def.isMelee && !def.isGrenade && !def.isBomb && !p.reloading && p.fireCooldown <= 0 && p.ammo[def.id] === 0 && p.reserve[def.id] > 0) {
         this.startReload();
       }
@@ -2827,7 +2856,7 @@
         this.tryFire(false);
       }
 
-      const resetDelay = (def.cycleTime || 0.1) + 0.045;
+      const resetDelay = Math.min(0.28, (def.cycleTime || 0.1) + 0.045);
       if (p.timeSinceShot > resetDelay) {
         const recSpeed = 1.0 / Math.max(0.14, def.recoveryTime || 0.35);
         p.shotIndex = Math.max(0, p.shotIndex - dt * recSpeed * 24);

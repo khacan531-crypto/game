@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>STRIKE 2 — Tactical FPS (CS2 Competitive & Gunplay)</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 3D WebGL Viewport -->
+  <canvas id="game-canvas"></canvas>
+
+  <!-- AWP Scope Overlay -->
+  <div id="scope-overlay" class="hidden">
+    <div class="scope-vignette"></div>
+    <div class="scope-lens">
+      <div class="scope-line scope-h"></div>
+      <div class="scope-line scope-v"></div>
+      <div class="scope-tick scope-t1"></div>
+      <div class="scope-tick scope-t2"></div>
+      <div class="scope-tick scope-t3"></div>
+      <div class="scope-tick scope-t4"></div>
+    </div>
+  </div>
+
+  <!-- Flashbang Blindness Overlay -->
+  <div id="flash-overlay"></div>
+
+  <!-- Deathmatch Spawn Protection Edge Aura -->
+  <div id="spawn-prot-aura"></div>
+
+  <!-- Low HP Critical Warning Vignette (HP <= 25) -->
+  <div id="low-hp-warning"></div>
+
+  <!-- Damage Vignette & Directional Hit Indicator -->
+  <div id="damage-vignette"></div>
+  <div id="hit-direction-container"></div>
+
+  <!-- Compact Centered Crosshair Canvas (360x360) -->
+  <canvas id="crosshair-canvas" width="360" height="360"></canvas>
+
+  <!-- In-Game HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top-Left: Prominent Tactical Minimap -->
+    <div id="radar-wrap">
+      <div class="radar-compass">N</div>
+      <canvas id="radar-canvas" width="196" height="196"></canvas>
+      <div id="zone-label">CT SPAWN</div>
+    </div>
+
+    <!-- Top-Center: Match Score & Round Timer -->
+    <div id="top-scoreboard">
+      <div class="team-pill team-ct">
+        <span class="team-tag">CT</span>
+        <span id="score-ct" class="team-score">0</span>
+      </div>
+      <div class="timer-box" id="timer-box">
+        <div id="round-timer">01:55</div>
+        <div id="mode-badge">DEATHMATCH</div>
+      </div>
+      <div class="team-pill team-t">
+        <span id="score-t" class="team-score">0</span>
+        <span class="team-tag">T</span>
+      </div>
+    </div>
+
+    <!-- Competitive Status Strips: Alive Count / Buy Window / Planted Bomb Alert -->
+    <div id="alive-strip" class="hidden">
+      <span id="alive-ct">5 CT</span>
+      <span class="sep">•</span>
+      <span id="round-num-pill">ROUND 1</span>
+      <span class="sep">•</span>
+      <span id="alive-t">5 T</span>
+    </div>
+
+    <div id="bomb-alert-bar" class="hidden">
+      <span class="bomb-dot">●</span>
+      <span id="bomb-alert-text">BOM C4 ĐÃ ĐẶT TẠI SITE A — 40.0s</span>
+    </div>
+
+    <div id="buy-time-pill" class="hidden">[B] KHO VŨ KHÍ ĐANG MỞ — 15s</div>
+
+    <!-- Top-Right: CS2 Kill Feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Center Announcements -->
+    <div id="round-banner" class="hidden">
+      <div id="round-banner-title">COUNTER-TERRORISTS WIN</div>
+      <div id="round-banner-sub">Round 1 Complete</div>
+    </div>
+
+    <!-- C4 Plant / Defuse Action Prompt & Progress Bar -->
+    <div id="c4-action-wrap" class="hidden">
+      <div id="c4-action-label">[Giữ E] Đặt bom C4 tại SITE A (3.2s)</div>
+      <div id="c4-progress-track" class="hidden"><div id="c4-progress-fill"></div></div>
+    </div>
+
+    <div id="reload-bar-wrap" class="hidden">
+      <div id="reload-label" class="reload-label">RELOADING</div>
+      <div class="reload-track"><div id="reload-fill"></div></div>
+    </div>
+
+    <!-- Crisp CS2 Hit / Headshot / Wallbang Feedback -->
+    <div id="hit-feedback" class="hidden">HEADSHOT -111</div>
+
+    <!-- Deathmatch 2.5s Spawn Protection Pill -->
+    <div id="spawn-prot-pill" class="hidden">
+      <div class="sp-row">
+        <span class="sp-icon">🛡</span>
+        <span id="sp-text">BẤT TỬ HỒI SINH: 2.5s</span>
+      </div>
+      <div id="sp-sub" class="sp-sub">Hủy ngay khi bắn • Hoặc sau 0.8s khi bắt đầu di chuyển</div>
+      <div class="sp-track"><div id="sp-fill"></div></div>
+    </div>
+
+    <!-- Live Aim & Spray Lab Telemetry HUD (Practice Mode Only) -->
+    <div id="aim-stats-hud" class="hidden">
+      <div class="as-item"><span class="as-lbl">ĐIỂM</span><b id="aim-stat-score" class="as-val as-gold">0</b></div>
+      <div class="as-sep"></div>
+      <div class="as-item"><span class="as-lbl">TRÚNG / TRƯỢT</span><b id="aim-stat-hits" class="as-val">0 / 0</b></div>
+      <div class="as-sep"></div>
+      <div class="as-item"><span class="as-lbl">CHÍNH XÁC</span><b id="aim-stat-acc" class="as-val as-green">0%</b></div>
+      <div class="as-sep"></div>
+      <div class="as-item"><span class="as-lbl">PHẢN XẠ</span><b id="aim-stat-rt" class="as-val as-cyan">-- ms</b></div>
+      <div class="as-sep"></div>
+      <div class="as-item"><span class="as-lbl">BÀI TẬP</span><b id="aim-stat-wave" class="as-val">BIA TĨNH</b></div>
+      <div class="as-sep"></div>
+      <div class="as-item"><span class="as-lbl">THỜI GIAN</span><b id="aim-stat-time" class="as-val as-amber">01:00</b></div>
+    </div>
+
+    <!-- Practice Quick-Controls Bar -->
+    <div id="practice-toolbar" class="hidden">
+      <span class="pt-title">AIM LAB</span>
+      <button class="pt-btn pt-primary" data-practice="config">[U] ⚙ Cấu hình</button>
+      <button class="pt-btn active" data-practice="cat-targets">[V] Bia tập ngắm</button>
+      <button class="pt-btn" data-practice="cat-bots">[N] Bot Aim Lab</button>
+      <button class="pt-btn" data-practice="wall">[T] Tường Spray</button>
+      <button class="pt-btn" data-practice="clear">[X] Xóa vết đạn</button>
+      <button class="pt-btn pt-finish" data-practice="finish">[K] Tổng kết</button>
+    </div>
+
+    <!-- Bottom-Left: Prominent Health, Armor, Gear & Economy -->
+    <div id="hud-bottom-left">
+      <div id="econ-toast" class="hidden">+$3,250 THẮNG ROUND</div>
+      <div class="vital-card" id="vital-card">
+        <div class="vital-row">
+          <span class="vital-icon hp-icon">+</span>
+          <span id="hud-hp" class="vital-num">100</span>
+          <div class="vital-bar-track"><div id="hud-hp-bar" class="vital-bar-fill hp-fill"></div></div>
+        </div>
+        <div class="vital-row">
+          <span class="vital-icon armor-icon" id="hud-armor-icon" title="Kevlar + Helmet">⛨</span>
+          <span id="hud-armor" class="vital-num">100</span>
+          <div class="vital-bar-track"><div id="hud-armor-bar" class="vital-bar-fill armor-fill"></div></div>
+        </div>
+        <div class="gear-badges">
+          <span id="badge-helmet" class="gear-badge">MŨ BẢO HỘ</span>
+          <span id="badge-kit" class="gear-badge kit-badge hidden">DEFUSE KIT (5s)</span>
+          <span id="badge-c4" class="gear-badge c4-badge hidden">MANG BOM C4 [E]</span>
+        </div>
+      </div>
+      <div class="money-row">
+        <div id="hud-money">$16,000</div>
+        <div id="hud-loss-badge" class="hidden">LOSS +$1,400</div>
+      </div>
+    </div>
+
+    <!-- Bottom-Center: CS2 Kill Streak Cards & Counter-Strafe Telemetry -->
+    <div id="hud-bottom-center">
+      <div id="spectate-pill" class="hidden">ĐANG QUAN SÁT: BOT_Phoenix • [Space] Đổi góc nhìn</div>
+      <div id="kill-cards">
+        <div class="kill-card" data-idx="0"><span class="kc-skull">☠</span></div>
+        <div class="kill-card" data-idx="1"><span class="kc-skull">☠</span></div>
+        <div class="kill-card" data-idx="2"><span class="kc-skull">☠</span></div>
+        <div class="kill-card" data-idx="3"><span class="kc-skull">☠</span></div>
+        <div class="kill-card" data-idx="4"><span class="kc-skull">☠</span></div>
+      </div>
+      <div id="telemetry-pill">
+        <span id="tel-stance" class="stance-tag">ĐỨNG YÊN</span>
+        <span class="tel-dot">•</span>
+        <span id="tel-vel">SPD 0</span>
+        <span class="tel-dot">•</span>
+        <span id="tel-acc" class="acc-good">ACCURATE</span>
+        <span class="tel-dot">•</span>
+        <span id="tel-fps">60 FPS</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Right: Prominent Ammo, Weapon Slots & Grenades -->
+    <div id="hud-bottom-right">
+      <div id="weapon-slots">
+        <div class="wslot" data-slot="1"><span class="wslot-key">1</span><span class="wslot-name" id="slot-1-name">AK-47</span></div>
+        <div class="wslot" data-slot="2"><span class="wslot-key">2</span><span class="wslot-name" id="slot-2-name">DESERT EAGLE</span></div>
+        <div class="wslot" data-slot="3"><span class="wslot-key">3</span><span class="wslot-name" id="slot-3-name">KARAMBIT</span></div>
+        <div class="wslot c4slot hidden" id="slot-7-el" data-slot="7"><span class="wslot-key">7</span><span class="wslot-name">C4 EXPLOSIVE</span></div>
+        <div class="grenade-bar">
+          <div class="wslot gslot" data-slot="4" title="HE Grenade">
+            <span class="wslot-key">4</span><span class="g-tag g-he">HE</span><span class="g-count" id="nade-he-count">1</span>
+          </div>
+          <div class="wslot gslot" data-slot="5" title="Flashbang">
+            <span class="wslot-key">5</span><span class="g-tag g-fl">FL</span><span class="g-count" id="nade-flash-count">2</span>
+          </div>
+          <div class="wslot gslot" data-slot="6" title="Smoke Grenade">
+            <span class="wslot-key">6</span><span class="g-tag g-sm">SM</span><span class="g-count" id="nade-smoke-count">1</span>
+          </div>
+        </div>
+      </div>
+      <div class="ammo-card">
+        <div id="hud-weapon-name">AK-47</div>
+        <div class="ammo-nums">
+          <span id="hud-ammo">30</span>
+          <span class="ammo-slash">/</span>
+          <span id="hud-reserve">90</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Hint Strip (Toggleable with [H] or Settings!) -->
+    <div id="hint-strip">
+      <span><b>[B]</b> Kho vũ khí</span>
+      <span><b>[E]</b> Đặt/Gỡ C4</span>
+      <span><b>[4/5/6/G]</b> Bom</span>
+      <span><b>[F]</b> Soi súng</span>
+      <span><b>[Q]</b> Đổi nhanh</span>
+      <span><b>[H]</b> Ẩn gợi ý</span>
+      <span><b>[ESC]</b> Cài đặt</span>
+    </div>
+
+    <!-- Death Respawn Overlay -->
+    <div id="death-overlay" class="hidden">
+      <div class="death-box">
+        <div class="death-title">BẠN ĐÃ BỊ HẠ GỤC</div>
+        <div id="death-killer">Bởi BOT_Viper (AK-47)</div>
+        <div id="death-respawn">Hồi sinh sau 3s...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB Scoreboard Overlay -->
+  <div id="scoreboard-overlay" class="hidden">
+    <div class="sb-panel">
+      <div class="sb-header">
+        <div>
+          <div class="sb-title">STRIKE 2 // CÁT VÀNG (120×120M • NGÃ TƯ &amp; KÊNH CẠN)</div>
+          <div id="sb-mode-info" class="sb-sub">DEATHMATCH — TACTICAL ARENA</div>
+        </div>
+        <div class="sb-scores">
+          <span class="ct-text">CT <b id="sb-ct">0</b></span>
+          <span class="sb-vs">:</span>
+          <span class="t-text"><b id="sb-t">0</b> T</span>
+        </div>
+      </div>
+      <div class="sb-tables">
+        <div class="sb-team-block">
+          <div class="sb-team-head ct-head">COUNTER-TERRORISTS</div>
+          <table class="sb-table">
+            <thead><tr><th>Người chơi</th><th>K</th><th>D</th><th>HS%</th><th>Tiền / Điểm</th></tr></thead>
+            <tbody id="sb-ct-body"></tbody>
+          </table>
+        </div>
+        <div class="sb-team-block">
+          <div class="sb-team-head t-head">TERRORISTS</div>
+          <table class="sb-table">
+            <thead><tr><th>Người chơi</th><th>K</th><th>D</th><th>HS%</th><th>Tiền / Điểm</th></tr></thead>
+            <tbody id="sb-t-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CS2 Categorized Armory / Buy Menu Overlay (Key B) -->
+  <div id="buy-overlay" class="hidden">
+    <div class="buy-panel">
+      <div class="buy-header">
+        <div>
+          <div class="buy-title">KHO VŨ KHÍ CS2 <span class="buy-key-hint">[B / ESC để đóng]</span></div>
+          <div id="buy-econ-sub" class="buy-sub">Quản lý kinh tế vòng đấu — Tối đa $16,000 • Thưởng thua vòng sau: +$1,400</div>
+        </div>
+        <div class="buy-cash-wrap">
+          <div class="buy-cash" id="buy-money">$16,000</div>
+          <div class="buy-cash-cap" id="buy-window-badge">MUA TỰ DO</div>
+        </div>
+      </div>
+
+      <!-- 4 Categorized CS2 Columns -->
+      <div class="buy-columns">
+        <div class="buy-col">
+          <div class="buy-col-head"><span>1</span> SÚNG LỤC (PISTOLS)</div>
+          <div class="buy-col-list" id="buy-cat-pistols"></div>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-head"><span>2</span> SMG & BẮN TỈA</div>
+          <div class="buy-col-list" id="buy-cat-midtier"></div>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-head"><span>3</span> SÚNG TRƯỜNG (RIFLES)</div>
+          <div class="buy-col-list" id="buy-cat-rifles"></div>
+        </div>
+        <div class="buy-col">
+          <div class="buy-col-head"><span>4</span> GIÁP & TIỆN ÍCH</div>
+          <div class="buy-col-list" id="buy-cat-gear"></div>
+        </div>
+      </div>
+
+      <div class="buy-footer">
+        <div class="buy-legend">
+          <span class="leg-item"><i class="dot-owned"></i> Đã trang bị</span>
+          <span class="leg-item"><i class="dot-avail"></i> Có thể mua</span>
+          <span class="leg-item"><i class="dot-locked"></i> Không đủ tiền</span>
+        </div>
+        <button id="btn-close-buy" class="btn-primary">Quay lại trận đấu</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Aim & Spray Lab Configuration Modal (Key U in Practice Mode) -->
+  <div id="aim-config-overlay" class="hidden">
+    <div class="aim-modal-panel">
+      <div class="aim-modal-header">
+        <div>
+          <div class="aim-modal-title">AIM &amp; SPRAY LAB — CẤU HÌNH BÀI TẬP <span class="buy-key-hint">[U / ESC]</span></div>
+          <div class="aim-modal-sub">Tùy chỉnh bia tập ngắm, hành vi Bot luyện tập, số lượng, tốc độ &amp; thời lượng phiên</div>
+        </div>
+      </div>
+
+      <div class="aim-cat-tabs">
+        <button class="aim-tab active" data-aim-cat="targets">◎ Bia Tập Ngắm (Aim Targets)</button>
+        <button class="aim-tab" data-aim-cat="bots">🎯 Bot Aim Lab (Mục tiêu Bot)</button>
+        <button class="aim-tab" data-aim-cat="spray">🧱 Tường Spray (Kiểm soát giật)</button>
+      </div>
+
+      <!-- Panel 1: 3D Aim Targets -->
+      <div id="aim-panel-targets" class="aim-panel-body">
+        <div class="aim-grid-2">
+          <div class="setting-row">
+            <label for="aim-target-mode">Chế độ Bia tập ngắm</label>
+            <select id="aim-target-mode">
+              <option value="static" selected>Bia đứng yên (Static Aim)</option>
+              <option value="moving">Bia di chuyển nhiều hướng (3D Tracking)</option>
+              <option value="random">Bia xuất hiện ngẫu nhiên (Flick Reaction)</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label for="aim-duration-t">Thời lượng mỗi lượt</label>
+            <select id="aim-duration-t">
+              <option value="30">30 giây (Tốc độ cao)</option>
+              <option value="60" selected>60 giây (Tiêu chuẩn Aim Lab)</option>
+              <option value="0">Tự do (Không giới hạn — Bấm [K] xem tổng kết)</option>
+            </select>
+          </div>
+        </div>
+        <div class="aim-grid-2">
+          <div class="setting-row">
+            <label for="aim-target-count">Số lượng bia cùng lúc <span id="val-aim-count">4 bia</span></label>
+            <input type="range" id="aim-target-count" min="1" max="8" step="1" value="4" />
+          </div>
+          <div class="setting-row">
+            <label for="aim-target-speed">Tốc độ di chuyển của bia <span id="val-aim-speed">1.0x</span></label>
+            <input type="range" id="aim-target-speed" min="0.5" max="2.5" step="0.1" value="1.0" />
+          </div>
+        </div>
+      </div>
+
+      <!-- Panel 2: Aim Lab Bots -->
+      <div id="aim-panel-bots" class="aim-panel-body hidden">
+        <div class="aim-grid-2">
+          <div class="setting-row">
+            <label for="aim-bot-mode">Hành vi Bot mục tiêu</label>
+            <select id="aim-bot-mode">
+              <option value="static">Bot đứng yên (1-Tap Headshot)</option>
+              <option value="patrol" selected>Bot đi tuần (Patrol Lanes)</option>
+              <option value="random">Bot di chuyển ngẫu nhiên (Random Strafe)</option>
+              <option value="wave">Bot xuất hiện theo từng đợt (Wave Clear)</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label for="aim-duration-b">Thời lượng mỗi lượt</label>
+            <select id="aim-duration-b">
+              <option value="30">30 giây (Tốc độ cao)</option>
+              <option value="60" selected>60 giây (Tiêu chuẩn Aim Lab)</option>
+              <option value="0">Tự do (Không giới hạn — Bấm [K] xem tổng kết)</option>
+            </select>
+          </div>
+        </div>
+        <div class="aim-grid-2">
+          <div class="setting-row">
+            <label for="aim-bot-count">Số lượng Bot mục tiêu <span id="val-bot-count">4 bot</span></label>
+            <input type="range" id="aim-bot-count" min="1" max="8" step="1" value="4" />
+          </div>
+          <div class="setting-row">
+            <label for="aim-bot-speed">Tốc độ di chuyển Bot <span id="val-bot-speed">1.0x</span></label>
+            <input type="range" id="aim-bot-speed" min="0.5" max="2.0" step="0.1" value="1.0" />
+          </div>
+        </div>
+        <div class="setting-row checkbox-row aim-peaceful-box">
+          <label>
+            <input type="checkbox" id="aim-bot-peaceful" checked />
+            <span><b>Luyện tập không tấn công:</b> Bot chỉ di chuyển làm mục tiêu, không bắn trả người chơi</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Panel 3: Spray Wall Info -->
+      <div id="aim-panel-spray" class="aim-panel-body hidden">
+        <div class="aim-spray-note">
+          <b>🧱 KHU VỰC TƯỜNG SPRAY CS2:</b> Dịch chuyển thẳng đến tường bia tập kéo tâm AK-47 / M4A1-S / M4A4 / MP9. Bật/tắt đường mẫu kéo tâm trong Cài đặt [ESC], bấm [X] để xóa nhanh vết đạn cũ.
+        </div>
+      </div>
+
+      <div class="aim-modal-footer">
+        <button id="btn-aim-start" class="btn-primary">▶ ÁP DỤNG &amp; BẮT ĐẦU LƯỢT MỚI</button>
+        <button id="btn-aim-finish-now" class="btn-secondary">⏹ Kết thúc &amp; Xem tổng kết</button>
+        <button id="btn-aim-close" class="btn-secondary">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- End-of-Session Aim Training Summary Modal -->
+  <div id="aim-summary-overlay" class="hidden">
+    <div class="aim-modal-panel aim-summary-panel">
+      <div class="sum-header">
+        <div>
+          <div class="sum-kicker">KẾT QUẢ PHIÊN LUYỆN TẬP AIM LAB</div>
+          <div class="aim-modal-title">BẢNG TỔNG KẾT THÀNH TÍCH</div>
+          <div id="sum-mode-desc" class="aim-modal-sub">Bia di chuyển đa hướng • 60 giây</div>
+        </div>
+        <div id="sum-grade" class="sum-grade grade-a">A</div>
+      </div>
+
+      <div class="sum-stats-grid">
+        <div class="sum-card sum-highlight">
+          <div class="sum-lbl">TỔNG ĐIỂM</div>
+          <div id="sum-score" class="sum-val">0</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">MỤC TIÊU HẠ GỤC</div>
+          <div id="sum-kills" class="sum-val">0</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">BẮN TRÚNG / TRƯỢT</div>
+          <div id="sum-hit-miss" class="sum-val">0 / 0</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">TỶ LỆ CHÍNH XÁC</div>
+          <div id="sum-acc" class="sum-val sum-green">0.0%</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">TÂM ĐỎ / HEADSHOT</div>
+          <div id="sum-crit" class="sum-val sum-amber">0 (0%)</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">PHẢN XẠ TRUNG BÌNH</div>
+          <div id="sum-rt-avg" class="sum-val sum-cyan">-- ms</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">PHẢN XẠ NHANH NHẤT</div>
+          <div id="sum-rt-best" class="sum-val sum-cyan">-- ms</div>
+        </div>
+        <div class="sum-card">
+          <div class="sum-lbl">THỜI LƯỢNG / ĐỢT</div>
+          <div id="sum-duration" class="sum-val">60.0s</div>
+        </div>
+      </div>
+
+      <div class="aim-modal-footer">
+        <button id="btn-sum-retry" class="btn-primary">↻ LUYỆN TẬP LẠI NGAY</button>
+        <button id="btn-sum-config" class="btn-secondary">⚙ Đổi bài tập Aim Lab</button>
+        <button id="btn-sum-close" class="btn-secondary">Tiếp tục tự do</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Menu / Pause & Settings Overlay -->
+  <div id="menu-overlay">
+    <div class="menu-container">
+      <div class="menu-brand">
+        <div class="brand-badge">CS2 COMPETITIVE 5V5 • ECONOMY • C4 PLANT/DEFUSE</div>
+        <h1>STRIKE<span>2</span></h1>
+        <p class="brand-sub">Counter-Strafe • CS2 Spray & Wallbang • Full Economy • Bomb Site A/B</p>
+      </div>
+
+      <div class="menu-layout">
+        <!-- Left Column: Play Modes + Competitive Team Selector -->
+        <div class="menu-card">
+          <h2 id="menu-action-title">CHỌN CHẾ ĐỘ CHƠI</h2>
+          <div class="mode-list">
+            <button class="mode-card selected" data-mode="deathmatch">
+              <div class="mode-icon">⚔</div>
+              <div class="mode-info">
+                <div class="mode-name">Deathmatch (Đấu trường Bot)</div>
+                <div class="mode-desc">Hồi sinh an toàn (2.5s bất tử), reset đầy đạn, mở khóa tự do mọi vũ khí & lựu đạn.</div>
+              </div>
+            </button>
+            <button class="mode-card" data-mode="competitive">
+              <div class="mode-icon">★</div>
+              <div class="mode-info">
+                <div class="mode-name">Competitive 5v5 (Chạm 7 thắng • Đặt/Gỡ Bom C4)</div>
+                <div class="mode-desc">Đấu đội 5v5 chuẩn CS2: Pistol Round $800, kinh tế chuỗi thua, đặt/gỡ C4 tại Site A/B!</div>
+              </div>
+            </button>
+            <button class="mode-card" data-mode="practice">
+              <div class="mode-icon">◎</div>
+              <div class="mode-info">
+                <div class="mode-name">Aim &amp; Spray Lab (Khu luyện ngắm chuyên nghiệp)</div>
+                <div class="mode-desc">Bia đứng yên / di chuyển đa hướng / ngẫu nhiên, Bot tuần tra / từng đợt, đo phản xạ ms, độ chính xác % &amp; bảng tổng kết.</div>
+              </div>
+            </button>
+          </div>
+
+          <!-- Competitive Side Selector (CT vs T) -->
+          <div id="comp-side-wrap" class="side-picker hidden">
+            <div class="side-picker-label">CHỌN PHE COMPETITIVE 5V5:</div>
+            <div class="side-btns">
+              <button class="side-btn selected" data-side="CT">🛡 Counter-Terrorists (Phòng thủ • Gỡ C4)</button>
+              <button class="side-btn" data-side="T">💣 Terrorists (Tấn công • Đặt C4)</button>
+            </div>
+          </div>
+
+          <div class="menu-primary-actions">
+            <button id="btn-play" class="btn-play">VÀO TRẬN NGAY</button>
+            <button id="btn-resume" class="btn-play hidden">TIẾP TỤC TRẬN ĐẤU</button>
+            <button id="btn-restart" class="btn-secondary hidden">CHƠI LẠI CHẾ ĐỘ MỚI</button>
+          </div>
+
+          <div class="controls-mini">
+            <div><b>WASD</b> Di chuyển &nbsp;•&nbsp; <b>Shift</b> Đi êm &nbsp;•&nbsp; <b>Ctrl</b> Ngồi &nbsp;•&nbsp; <b>Space</b> Nhảy &nbsp;•&nbsp; <b>E</b> Đặt/Gỡ C4</div>
+            <div><b>Chuột Trái</b> Bắn / Ném bom xa &nbsp;•&nbsp; <b>Chuột Phải</b> Zoom AWP / Đâm dao / Thả bom gần</div>
+            <div><b>1-3</b> Súng/Dao &nbsp;•&nbsp; <b>4/5/6/G</b> HE/Flash/Smoke &nbsp;•&nbsp; <b>B</b> Kho vũ khí &nbsp;•&nbsp; <b>H</b> Ẩn/hiện gợi ý phím</div>
+          </div>
+        </div>
+
+        <!-- Right Column: CS2 Settings -->
+        <div class="menu-card settings-card">
+          <h2>CÀI ĐẶT CS2 & HIỆU NĂNG</h2>
+
+          <div class="setting-row">
+            <label for="set-quality">Đồ họa / Tối ưu máy yếu</label>
+            <select id="set-quality">
+              <option value="low">Máy rất yếu (0.75x Scale — FPS tối đa)</option>
+              <option value="medium" selected>Cân bằng (Mượt & Sắc nét 1.0x — Khuyên dùng)</option>
+              <option value="high">Cao (HiDPI sắc nét)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="set-sens">Độ nhạy chuột (Raw Input) <span id="val-sens">1.00</span></label>
+            <input type="range" id="set-sens" min="0.2" max="3.0" step="0.05" value="1.0" />
+          </div>
+
+          <div class="setting-row">
+            <label for="set-fov">Góc nhìn (FOV) <span id="val-fov">90°</span></label>
+            <input type="range" id="set-fov" min="75" max="105" step="1" value="90" />
+          </div>
+
+          <div class="setting-row">
+            <label for="set-vol">Âm lượng <span id="val-vol">75%</span></label>
+            <input type="range" id="set-vol" min="0" max="100" step="5" value="75" />
+          </div>
+
+          <div class="setting-row">
+            <label for="set-xhair-mode">Kiểu Tâm Ngắm (Crosshair)</label>
+            <select id="set-xhair-mode">
+              <option value="follow" selected>CS2 Follow Recoil (Tâm chạy theo độ giật)</option>
+              <option value="dynamic">Classic Dynamic (Giãn khi di chuyển/bắn)</option>
+              <option value="static">Classic Static (Tâm tĩnh chuẩn Pro)</option>
+              <option value="dot">Center Dot (Chấm tròn 1-tap)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="set-xhair-color">Màu Tâm Ngắm</label>
+            <select id="set-xhair-color">
+              <option value="#2eff6b" selected>Xanh lá CS2 (#2EFF6B)</option>
+              <option value="#00f0ff">Xanh Cyan (#00F0FF)</option>
+              <option value="#ffe600">Vàng (#FFE600)</option>
+              <option value="#ff3b5c">Đỏ (#FF3B5C)</option>
+              <option value="#ffffff">Trắng (#FFFFFF)</option>
+            </select>
+          </div>
+
+          <div class="setting-row">
+            <label for="set-difficulty">Độ khó Bot AI (4 Cấp độ hành vi)</label>
+            <select id="set-difficulty">
+              <option value="easy">Easy — Silver (Phản ứng chậm 0.5-0.8s, hành vi đơn giản)</option>
+              <option value="normal" selected>Normal — Gold Nova (Biết núp cover, tránh khói, kê góc)</option>
+              <option value="hard">Hard — Master Guardian (Né HE, ngồi sấy, báo vị trí đồng đội)</option>
+              <option value="expert">Expert — Global Elite (Phối hợp đội hình, bọc lót, phản xạ nhanh)</option>
+            </select>
+          </div>
+
+          <div class="setting-row checkbox-row">
+            <label>
+              <input type="checkbox" id="set-telemetry" checked />
+              Hiện thanh trạng thái di chuyển & Counter-Strafe
+            </label>
+          </div>
+
+          <div class="setting-row checkbox-row">
+            <label>
+              <input type="checkbox" id="set-hints" checked />
+              Hiện thanh hướng dẫn phím tắt (hoặc bấm phím [H])
+            </label>
+          </div>
+
+          <div class="setting-row checkbox-row">
+            <label>
+              <input type="checkbox" id="set-spray-guide" checked />
+              Hiện đường mẫu kéo tâm (trên Tường Spray)
+            </label>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Classic script tags (100% file:// offline compatible) -->
+  <script src="js/math.js"></script>
+  <script src="js/textures.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/weapons.js"></script>
+  <script src="js/map.js"></script>
+  <script src="js/bots.js"></script>
+  <script src="js/ak47_model.js"></script>
+  <script src="js/gun_pack_models.js"></script>
+  <script src="js/enemy_model.js"></script>
+  <script src="js/renderer.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>

@@ -8,7 +8,7 @@
   'use strict';
 
   const { Mat4, Vec3 } = global.Math3D;
-  const SUN_DIR = Vec3.normalize({ x: 0.52, y: 0.72, z: 0.46 });
+  const SUN_DIR = Vec3.normalize({ x: 0.42, y: 0.82, z: 0.39 });
 
   const SKY_VS = `
     attribute vec2 aPos;
@@ -36,21 +36,27 @@
         uCamUp * (vUv.y * uTanHalfFov)
       );
       float h = clamp(dir.y, -0.2, 1.0);
-      vec3 zenith  = vec3(0.18, 0.45, 0.80);
-      vec3 horizon = vec3(0.90, 0.85, 0.74);
-      vec3 ground  = vec3(0.62, 0.54, 0.42);
+      // Stylized crisp cel-shaded bright blue desert sky (#1b87ea -> #6bc1fc -> #c6ecff)
+      vec3 zenith  = vec3(0.106, 0.529, 0.918);
+      vec3 midSky  = vec3(0.410, 0.745, 0.985);
+      vec3 horizon = vec3(0.776, 0.925, 0.996);
+      vec3 ground  = vec3(0.920, 0.825, 0.625);
       vec3 col = h >= 0.0
-        ? mix(horizon, zenith, pow(h, 0.52))
+        ? (h < 0.35 ? mix(horizon, midSky, h / 0.35) : mix(midSky, zenith, pow((h - 0.35) / 0.65, 0.75)))
         : mix(horizon, ground, clamp(-h * 5.0, 0.0, 1.0));
       float sunDot = max(dot(dir, uSunDir), 0.0);
-      col += vec3(1.0, 0.88, 0.62) * pow(sunDot, 10.0) * 0.46;
-      col += vec3(1.0, 0.98, 0.90) * smoothstep(0.9985, 0.9995, sunDot) * 1.4;
-      // Soft wispy Dust-2 clouds (ultra-cheap 2-sine evaluation!)
-      if (dir.y > 0.05) {
-        vec2 cuv = dir.xz / (dir.y + 0.22);
-        float c = sin(cuv.x * 1.3 + 0.5) * cos(cuv.y * 1.1 - 0.3) + sin(cuv.x * 2.7 - cuv.y * 1.9) * 0.45;
-        float cloud = smoothstep(0.45, 1.1, c + 0.28) * smoothstep(0.05, 0.25, dir.y);
-        col = mix(col, vec3(0.98, 0.95, 0.89), cloud * 0.22);
+      col += vec3(1.0, 0.94, 0.78) * pow(sunDot, 14.0) * 0.22;
+      col += vec3(1.0, 0.98, 0.90) * smoothstep(0.9985, 0.9995, sunDot) * 1.1;
+      // Stylized crisp cartoon clouds (flat white top + soft sky-blue underside like Borderlands/Valorant art!)
+      if (dir.y > 0.03) {
+        vec2 cuv = dir.xz / (dir.y + 0.19);
+        float c1 = sin(cuv.x * 0.85 + 0.7) * cos(cuv.y * 0.78 - 0.4)
+                 + sin(cuv.x * 1.9 - cuv.y * 1.4 + 1.2) * 0.42
+                 + cos(cuv.x * 3.1 + cuv.y * 2.4) * 0.16;
+        float mask = smoothstep(0.42, 0.47, c1) * smoothstep(0.03, 0.12, dir.y);
+        float shadeBand = smoothstep(0.42, 0.62, c1);
+        vec3 cloudCol = mix(vec3(0.84, 0.93, 0.99), vec3(1.0, 1.0, 1.0), shadeBand);
+        col = mix(col, cloudCol, mask * 0.94);
       }
       gl_FragColor = vec4(col, 1.0);
     }
@@ -64,11 +70,13 @@
 
     uniform mat4 uModel;
     uniform mat4 uViewProj;
+    uniform mat4 uLightViewProj;
 
     varying vec3 vWorldPos;
     varying vec3 vNormal;
     varying vec2 vUv;
     varying float vAo;
+    varying vec4 vShadowPos;
 
     void main() {
       vec4 wp = uModel * vec4(aPos, 1.0);
@@ -76,6 +84,7 @@
       vNormal = normalize(mat3(uModel) * aNormal);
       vUv = aUv;
       vAo = aAo;
+      vShadowPos = uLightViewProj * vec4(wp.xyz + vNormal * 0.04, 1.0);
       gl_Position = uViewProj * wp;
     }
   `;
@@ -86,8 +95,10 @@
     varying vec3 vNormal;
     varying vec2 vUv;
     varying float vAo;
+    varying vec4 vShadowPos;
 
     uniform sampler2D uTex;
+    uniform sampler2D uShadowMap;
     uniform vec4 uColor;
     uniform vec3 uSunDir;
     uniform vec3 uCamPos;
@@ -95,11 +106,30 @@
     uniform float uFogFactor;
     uniform float uMuzzleFlash;
     uniform float uUnlit;
+    uniform float uUseShadow;
+    uniform float uShadowTexel;
+
+    float sampleShadow(vec3 N) {
+      if (uUseShadow < 0.5) return 1.0;
+      vec3 p = vShadowPos.xyz / vShadowPos.w * 0.5 + 0.5;
+      if (p.x < 0.03 || p.x > 0.97 || p.y < 0.03 || p.y > 0.97 || p.z > 1.0) return 1.0;
+      float bias = 0.0038 + 0.0042 * (1.0 - max(dot(N, uSunDir), 0.0));
+      float lit = 0.0;
+      float r = uShadowTexel * 1.4;
+      for (int x = -1; x <= 1; x++) {
+        for (int y = -1; y <= 1; y++) {
+          float d = texture2D(uShadowMap, p.xy + vec2(float(x), float(y)) * r).r;
+          lit += (p.z - bias <= d) ? 1.0 : 0.0;
+        }
+      }
+      return mix(0.64, 1.0, lit / 9.0);
+    }
 
     void main() {
       vec4 tex = texture2D(uTex, vUv);
       vec3 base = tex.rgb * uColor.rgb;
       float alpha = tex.a * uColor.a;
+      if (alpha < 0.45) discard;
 
       if (uUnlit > 0.5) {
         gl_FragColor = vec4(base, alpha);
@@ -108,37 +138,105 @@
 
       vec3 N = normalize(vNormal);
       float ndl = max(dot(N, uSunDir), 0.0);
-      // Warm Source 2 Dust-2 key sun + crisp cool Mediterranean shadow tint
-      vec3 skyCol = vec3(0.48, 0.62, 0.82);
-      vec3 groundBounce = vec3(0.60, 0.48, 0.33);
-      vec3 hemi = mix(groundBounce, skyCol, N.y * 0.5 + 0.5) * 0.62;
-      vec3 sunCol = vec3(1.14, 1.02, 0.84) * ndl * 0.84;
-      float backFill = max(dot(N, -uSunDir), 0.0) * 0.12;
-      vec3 lit = base * (hemi + sunCol + vec3(backFill)) * vAo;
+      float sh = sampleShadow(N);
+      // Stylized Cel-Shaded 2.5-band warm desert lighting (crisp sunlit gold vs warm terracotta shadow!)
+      float toonDiff = smoothstep(0.06, 0.22, ndl) * 0.62 + smoothstep(0.58, 0.74, ndl) * 0.38;
+      vec3 skyCol = vec3(0.74, 0.86, 0.96);
+      vec3 groundBounce = vec3(0.84, 0.72, 0.54);
+      vec3 hemi = mix(groundBounce, skyCol, N.y * 0.5 + 0.5) * 0.60;
+      vec3 sunCol = vec3(1.04, 0.97, 0.85) * toonDiff * 0.76 * sh;
+      vec3 lit = base * (hemi + sunCol) * mix(0.86, 1.0, vAo);
 
-      if (uSpecStrength > 0.05) {
+      if (uSpecStrength > 0.02) {
         vec3 V = normalize(uCamPos - vWorldPos);
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N, H), 0.0), 32.0) * uSpecStrength * 1.15;
-        lit += vec3(1.0, 0.95, 0.84) * spec;
+        float spec = smoothstep(0.84, 0.92, max(dot(N, H), 0.0)) * uSpecStrength * 0.85 * sh;
+        lit += vec3(1.0, 0.96, 0.86) * spec;
       }
 
       if (uMuzzleFlash > 0.02) {
         lit += vec3(1.0, 0.68, 0.26) * uMuzzleFlash * 0.58;
       }
 
+      // Clean vibrant tone curve preserving cel warmth without muddying shadows
+      lit = clamp(lit * 1.02, 0.0, 1.0);
+
       if (uFogFactor > 0.001) {
         float dist = length(uCamPos - vWorldPos);
-        float fog = clamp((dist - 26.0) * 0.0056 * uFogFactor, 0.0, 0.52);
-        lit = mix(lit, vec3(0.88, 0.83, 0.72), fog);
+        float fog = smoothstep(52.0, 132.0, dist) * 0.44 * uFogFactor;
+        lit = mix(lit, vec3(0.80, 0.90, 0.96), fog);
       }
 
-      // Subtle lightweight ACES filmic contrast blend (clean Source 2 warmth & crisp shadows, 0 FPS cost!)
-      vec3 aces = clamp((lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14), 0.0, 1.0);
-      lit = mix(clamp(lit, 0.0, 1.0), aces, 0.60);
       gl_FragColor = vec4(lit, alpha);
     }
   `;
+
+  const DEPTH_VS = `
+    attribute vec3 aPos;
+    uniform mat4 uLightViewProj;
+    void main() {
+      gl_Position = uLightViewProj * vec4(aPos, 1.0);
+    }
+  `;
+  const DEPTH_FS = `precision mediump float; void main() { gl_FragColor = vec4(1.0); }`;
+
+  // Crisp Cel-Shaded Architectural Edge Ink Shader (1 single gl.LINES draw call for all map walls & crates!)
+  const EDGE_VS = `
+    attribute vec3 aPos;
+    uniform mat4 uViewProj;
+    varying vec3 vWorldPos;
+    void main() {
+      vWorldPos = aPos;
+      vec4 clip = uViewProj * vec4(aPos, 1.0);
+      clip.z -= 0.0014 * clip.w;
+      gl_Position = clip;
+    }
+  `;
+  const EDGE_FS = `
+    precision mediump float;
+    varying vec3 vWorldPos;
+    uniform vec3 uCamPos;
+    uniform vec3 uInkColor;
+    void main() {
+      float dist = length(uCamPos - vWorldPos);
+      float fade = 1.0 - smoothstep(38.0, 95.0, dist);
+      if (fade < 0.05) discard;
+      gl_FragColor = vec4(uInkColor, fade * 0.78);
+    }
+  `;
+
+  // Inverted-Hull Cel-Shaded Ink Outline Shader (for Viewmodel Guns, 3D Trees & 3D Market Stalls!)
+  const OUTLINE_VS = `
+    attribute vec3 aPos;
+    attribute vec3 aNormal;
+    uniform mat4 uModel;
+    uniform mat4 uViewProj;
+    uniform float uOutlineWidth;
+    void main() {
+      vec3 p = aPos + normalize(aNormal) * uOutlineWidth;
+      gl_Position = uViewProj * (uModel * vec4(p, 1.0));
+    }
+  `;
+  const OUTLINE_FS = `
+    precision mediump float;
+    uniform vec4 uInkColor;
+    void main() {
+      gl_FragColor = uInkColor;
+    }
+  `;
+
+  function makeOrtho(l, r, b, t, n, f, out) {
+    const m = out || new Float32Array(16);
+    m.fill(0);
+    m[0] = 2 / (r - l);
+    m[5] = 2 / (t - b);
+    m[10] = -2 / (f - n);
+    m[12] = -(r + l) / (r - l);
+    m[13] = -(t + b) / (t - b);
+    m[14] = -(f + n) / (f - n);
+    m[15] = 1;
+    return m;
+  }
 
   // Per-Vertex Colored Lit Shader for High-Detail GLB Weapons (ak47.glb)
   const VCOL_VS = `
@@ -180,30 +278,29 @@
       float alpha = vColor.a * uColor.a;
       vec3 N = normalize(vNormal);
       float ndl = max(dot(N, uSunDir), 0.0);
-      vec3 skyCol = vec3(0.52, 0.65, 0.85);
-      vec3 groundBounce = vec3(0.58, 0.48, 0.36);
-      vec3 hemi = mix(groundBounce, skyCol, N.y * 0.5 + 0.5) * 0.68;
-      vec3 sunCol = vec3(1.16, 1.04, 0.88) * ndl * 0.90;
-      float backFill = max(dot(N, -uSunDir), 0.0) * 0.18;
-      vec3 lit = base * (hemi + sunCol + vec3(backFill));
+      // Stylized Cel-Shaded Weapon Shader (crisp 2-band toon metal + vibrant warm wood!)
+      float toon = smoothstep(0.08, 0.24, ndl) * 0.65 + smoothstep(0.58, 0.72, ndl) * 0.35;
+      vec3 skyCol = vec3(0.62, 0.76, 0.94);
+      vec3 groundBounce = vec3(0.66, 0.56, 0.44);
+      vec3 hemi = mix(groundBounce, skyCol, N.y * 0.5 + 0.5) * 0.74;
+      vec3 sunCol = vec3(1.12, 1.04, 0.92) * toon * 0.76;
+      vec3 lit = base * (hemi + sunCol);
 
       if (uSpecStrength > 0.05) {
         vec3 V = normalize(uCamPos - vWorldPos);
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N, H), 0.0), 28.0) * uSpecStrength * 1.1;
-        lit += vec3(1.0, 0.96, 0.88) * spec;
+        float spec = smoothstep(0.86, 0.93, max(dot(N, H), 0.0)) * uSpecStrength * 0.75;
+        lit += vec3(0.95, 0.98, 1.0) * spec;
       }
       if (uMuzzleFlash > 0.02) {
         lit += vec3(1.0, 0.68, 0.26) * uMuzzleFlash * 0.58;
       }
       if (uFogFactor > 0.001) {
         float dist = length(uCamPos - vWorldPos);
-        float fog = clamp((dist - 26.0) * 0.0056 * uFogFactor, 0.0, 0.52);
-        lit = mix(lit, vec3(0.88, 0.83, 0.72), fog);
+        float fog = smoothstep(52.0, 132.0, dist) * 0.44 * uFogFactor;
+        lit = mix(lit, vec3(0.80, 0.90, 0.96), fog);
       }
-      vec3 aces = clamp((lit * (2.51 * lit + 0.03)) / (lit * (2.43 * lit + 0.59) + 0.14), 0.0, 1.0);
-      lit = mix(clamp(lit, 0.0, 1.0), aces, 0.55);
-      gl_FragColor = vec4(lit, alpha);
+      gl_FragColor = vec4(clamp(lit, 0.0, 1.0), alpha);
     }
   `;
 
@@ -317,6 +414,9 @@
       if (!gl) throw new Error('Trình duyệt không hỗ trợ WebGL.');
       this.gl = gl;
       this.textures = global.Textures.createAll(gl);
+      if (global.Strike2GraphicsA) {
+        Object.assign(this.textures, global.Strike2GraphicsA.createTextures(gl, 256));
+      }
       this.ak47Mesh = global.AK47Model ? global.AK47Model.buildGLMesh(gl) : null;
       this.gunMeshes = global.GunPackModels ? global.GunPackModels.buildAll(gl) : {};
       if (this.ak47Mesh) this.gunMeshes.ak47 = this.ak47Mesh;
@@ -339,6 +439,70 @@
       this.skyProg = linkProgram(gl, SKY_VS, SKY_FS);
       this.litProg = linkProgram(gl, LIT_VS, LIT_FS);
       this.vcolProg = linkProgram(gl, VCOL_VS, VCOL_FS);
+      this.depthProg = linkProgram(gl, DEPTH_VS, DEPTH_FS);
+      this.depthLoc = {
+        aPos: gl.getAttribLocation(this.depthProg, 'aPos'),
+        uLightViewProj: gl.getUniformLocation(this.depthProg, 'uLightViewProj')
+      };
+      this.edgeProg = linkProgram(gl, EDGE_VS, EDGE_FS);
+      this.edgeLoc = {
+        aPos: gl.getAttribLocation(this.edgeProg, 'aPos'),
+        uViewProj: gl.getUniformLocation(this.edgeProg, 'uViewProj'),
+        uCamPos: gl.getUniformLocation(this.edgeProg, 'uCamPos'),
+        uInkColor: gl.getUniformLocation(this.edgeProg, 'uInkColor')
+      };
+      this.outlineProg = linkProgram(gl, OUTLINE_VS, OUTLINE_FS);
+      this.outlineLoc = {
+        aPos: gl.getAttribLocation(this.outlineProg, 'aPos'),
+        aNormal: gl.getAttribLocation(this.outlineProg, 'aNormal'),
+        uModel: gl.getUniformLocation(this.outlineProg, 'uModel'),
+        uViewProj: gl.getUniformLocation(this.outlineProg, 'uViewProj'),
+        uOutlineWidth: gl.getUniformLocation(this.outlineProg, 'uOutlineWidth'),
+        uInkColor: gl.getUniformLocation(this.outlineProg, 'uInkColor')
+      };
+      this.worldEdgesVbo = null;
+      this.worldEdgesCount = 0;
+      gl.getExtension('OES_element_index_uint');
+      this.treeProg = global.Strike2TreeFix
+        ? linkProgram(gl, global.Strike2TreeFix.SHADER.vertex, global.Strike2TreeFix.SHADER.fragment)
+        : null;
+      this.treeLoc = this.treeProg ? {
+        aPos: gl.getAttribLocation(this.treeProg, 'aPos'),
+        aNormal: gl.getAttribLocation(this.treeProg, 'aNormal'),
+        aColor: gl.getAttribLocation(this.treeProg, 'aColor'),
+        uMVP: gl.getUniformLocation(this.treeProg, 'uMVP'),
+        uSunDir: gl.getUniformLocation(this.treeProg, 'uSunDir'),
+        uAlpha: gl.getUniformLocation(this.treeProg, 'uAlpha')
+      } : null;
+      this.treeBuffers = null;
+      this.stallBuffers = null;
+
+      // Camera-following PCF Soft Shadow Map (1024x1024, 2m snap -> 0% FPS overhead while aiming!)
+      this.shadowSize = 1024;
+      this.shadowTex = null;
+      this.shadowFbo = null;
+      this.lightViewMat = new Float32Array(16);
+      this.lightProjMat = makeOrtho(-36, 36, -36, 36, 5, 115, new Float32Array(16));
+      this.lightViewProjMat = Mat4.identity();
+      this.lastShadowSnapX = 999999;
+      this.lastShadowSnapZ = 999999;
+      if (gl.getExtension('WEBGL_depth_texture')) {
+        const stex = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, stex);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT, this.shadowSize, this.shadowSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        const sfbo = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, sfbo);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, stex, 0);
+        if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+          this.shadowTex = stex;
+          this.shadowFbo = sfbo;
+        }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      }
 
       this.skyLoc = {
         aPos: gl.getAttribLocation(this.skyProg, 'aPos'),
@@ -357,14 +521,18 @@
         aAo: gl.getAttribLocation(this.litProg, 'aAo'),
         uModel: gl.getUniformLocation(this.litProg, 'uModel'),
         uViewProj: gl.getUniformLocation(this.litProg, 'uViewProj'),
+        uLightViewProj: gl.getUniformLocation(this.litProg, 'uLightViewProj'),
         uTex: gl.getUniformLocation(this.litProg, 'uTex'),
+        uShadowMap: gl.getUniformLocation(this.litProg, 'uShadowMap'),
         uColor: gl.getUniformLocation(this.litProg, 'uColor'),
         uSunDir: gl.getUniformLocation(this.litProg, 'uSunDir'),
         uCamPos: gl.getUniformLocation(this.litProg, 'uCamPos'),
         uSpecStrength: gl.getUniformLocation(this.litProg, 'uSpecStrength'),
         uFogFactor: gl.getUniformLocation(this.litProg, 'uFogFactor'),
         uMuzzleFlash: gl.getUniformLocation(this.litProg, 'uMuzzleFlash'),
-        uUnlit: gl.getUniformLocation(this.litProg, 'uUnlit')
+        uUnlit: gl.getUniformLocation(this.litProg, 'uUnlit'),
+        uUseShadow: gl.getUniformLocation(this.litProg, 'uUseShadow'),
+        uShadowTexel: gl.getUniformLocation(this.litProg, 'uShadowTexel')
       };
 
       this.vcolLoc = {
@@ -481,14 +649,40 @@
       for (const b of this.worldBatches) gl.deleteBuffer(b.vbo);
       this.worldBatches = [];
 
+      const styledBoxes = global.Strike2GraphicsA
+        ? global.Strike2GraphicsA.applySampleAStyleToBoxes(mapBoxes)
+        : mapBoxes;
+
+      if (global.Strike2TreeFix) {
+        if (this.treeBuffers) {
+          if (this.treeBuffers.trees) { gl.deleteBuffer(this.treeBuffers.trees.vbo); gl.deleteBuffer(this.treeBuffers.trees.ibo); }
+          if (this.treeBuffers.shadow) { gl.deleteBuffer(this.treeBuffers.shadow.vbo); gl.deleteBuffer(this.treeBuffers.shadow.ibo); }
+        }
+        // Use guarded tree builder so the 2 trees inside Ngã Tư corner houses relocate cleanly to the plaza!
+        this.treeBuffers = global.Strike2StallFix
+          ? global.Strike2StallFix.buildGuardedTreeBuffers(gl, styledBoxes, global.Strike2TreeFix)
+          : global.Strike2TreeFix.buildTreeBuffers(gl, styledBoxes);
+      }
+
+      if (global.Strike2StallFix) {
+        if (this.stallBuffers) {
+          if (this.stallBuffers.stalls) { gl.deleteBuffer(this.stallBuffers.stalls.vbo); gl.deleteBuffer(this.stallBuffers.stalls.ibo); }
+          if (this.stallBuffers.shadow) { gl.deleteBuffer(this.stallBuffers.shadow.vbo); gl.deleteBuffer(this.stallBuffers.shadow.ibo); }
+        }
+        this.stallBuffers = global.Strike2StallFix.buildStallBuffers(gl, styledBoxes);
+      }
+
       const groups = {};
-      for (const box of mapBoxes) {
+      const edgeVerts = [];
+      for (const box of styledBoxes) {
+        if (global.Strike2TreeFix && !global.Strike2TreeFix.shouldRenderBox(box, styledBoxes)) continue;
+        if (global.Strike2StallFix && !global.Strike2StallFix.shouldRenderBox(box, styledBoxes)) continue;
         const key = box.tex || 'sandstone';
         if (!groups[key]) {
           groups[key] = {
             texName: key,
             color: new Float32Array(box.color || [1, 1, 1, 1]),
-            spec: box.spec || 0.06,
+            spec: box.spec || 0.05,
             verts: []
           };
         }
@@ -498,7 +692,75 @@
           box.maxX, box.maxY, box.maxZ,
           box.uvScale || 0.35, !!box.stretchUV, box.groundAO !== false
         );
+        // Build crisp cel-shaded ink edge lines for architectural walls & crates (skip ground-coplanar bottom edges to prevent floor flicker!)
+        const h = box.maxY - box.minY;
+        const x0 = box.minX, x1 = box.maxX, y0 = box.minY, y1 = box.maxY, z0 = box.minZ, z1 = box.maxZ;
+        if (h > 0.18 && key !== 'canalWater' && key !== 'siteA' && key !== 'siteB' && key !== 'sprayTarget') {
+          const yb = y0 <= 0.05 ? 0.075 : y0;
+          // 4 vertical + 4 top edges (plus bottom ring only when elevated above ground)
+          edgeVerts.push(
+            x0,yb,z0, x0,y1,z0,  x1,yb,z0, x1,y1,z0,  x1,yb,z1, x1,y1,z1,  x0,yb,z1, x0,y1,z1,
+            x0,y1,z0, x1,y1,z0,  x1,y1,z0, x1,y1,z1,  x1,y1,z1, x0,y1,z1,  x0,y1,z1, x0,y1,z0
+          );
+          if (y0 > 0.08) {
+            edgeVerts.push(
+              x0,y0,z0, x1,y0,z0,  x1,y0,z0, x1,y0,z1,  x1,y0,z1, x0,y0,z1,  x0,y0,z1, x0,y0,z0
+            );
+          }
+        } else if (key === 'concrete' && h <= 0.18 && h > 0.01) {
+          // Slightly raised border outline around stone plaza walkways (zero z-fighting!)
+          const ye = y1 + 0.014;
+          edgeVerts.push(
+            x0,ye,z0, x1,ye,z0,  x1,ye,z0, x1,ye,z1,  x1,ye,z1, x0,ye,z1,  x0,ye,z1, x0,ye,z0
+          );
+        }
       }
+      if (this.worldEdgesVbo) gl.deleteBuffer(this.worldEdgesVbo);
+      this.worldEdgesVbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.worldEdgesVbo);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(edgeVerts), gl.STATIC_DRAW);
+      this.worldEdgesCount = edgeVerts.length / 3;
+
+      // Non-colliding Sample A Decor (potted plants + Ngã Tư south arch sign; stall signs & fruit piles are now rendered by Strike2StallFix)
+      if (global.Strike2GraphicsA) {
+        const catVangDecor = [
+          { type: 'sign', tex: 'signChoSaMac', position: [0, 3.1, 16.2], rotationY: Math.PI, size: [2.6, 1.5], collide: false, raycast: false },
+          { type: 'pottedPlant', position: [4.6, 0, 4.6], scale: 1.0, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [-4.6, 0, -4.6], scale: 0.9, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [2.3, 0, 37.3], scale: 0.9, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [45.5, 0, -34.5], scale: 0.95, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [-45.5, 0, 34.5], scale: 0.95, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [21.5, 0, -45.5], scale: 0.92, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [-22.5, 0, -45.5], scale: 0.88, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [-34.5, 0, -45.5], scale: 0.96, collide: false, raycast: false },
+          { type: 'pottedPlant', position: [34.5, 0, 45.5], scale: 0.96, collide: false, raycast: false }
+        ];
+        const decorParts = global.Strike2GraphicsA.buildDecorGeometry(catVangDecor);
+        for (let i = 0; i < decorParts.length; i++) {
+          const dp = decorParts[i];
+          const texKey = dp.tex || 'plain';
+          const batchKey = 'decor_' + texKey + '_' + i;
+          const v = dp.vertices;
+          const idx = dp.indices;
+          const outVerts = [];
+          let cr = 1, cg = 1, cb = 1;
+          if (v.length >= 11) { cr = v[6]; cg = v[7]; cb = v[8]; }
+          for (let j = 0; j < idx.length; j++) {
+            const o = idx[j] * 11;
+            const py = v[o + 1];
+            const ao = Math.min(1.0, 0.80 + Math.max(0, py) * 0.14);
+            outVerts.push(v[o], py, v[o + 2], v[o + 3], v[o + 4], v[o + 5], v[o + 9], v[o + 10], ao);
+          }
+          groups[batchKey] = {
+            texName: texKey,
+            color: new Float32Array([cr, cg, cb, 1.0]),
+            spec: dp.spec || 0.06,
+            verts: outVerts
+          };
+        }
+      }
+      this.lastShadowSnapX = 999999;
+      this.lastShadowSnapZ = 999999;
 
       for (const k of Object.keys(groups)) {
         const g = groups[k];
@@ -692,6 +954,46 @@
       const up = Vec3.cross(right, forward);
       const fovRad = fovDeg * global.Math3D.DEG2RAD;
 
+      // 0. Camera-following PCF Soft Shadow Map Pass (texel-snapped in light space -> zero ground swimming/flicker!)
+      const useShadow = !!(this.shadowFbo && this.quality !== 'low');
+      if (useShadow) {
+        const sx = Math.round(camPos.x / 4) * 4;
+        const sz = Math.round(camPos.z / 4) * 4;
+        if (sx !== this.lastShadowSnapX || sz !== this.lastShadowSnapZ) {
+          this.lastShadowSnapX = sx;
+          this.lastShadowSnapZ = sz;
+          const eye = { x: sx + SUN_DIR.x * 58, y: SUN_DIR.y * 58, z: sz + SUN_DIR.z * 58 };
+          Mat4.lookAt(eye, { x: sx, y: 0, z: sz }, { x: 0, y: 1, z: 0 }, this.lightViewMat);
+          Mat4.multiply(this.lightProjMat, this.lightViewMat, this.lightViewProjMat);
+          // Snap shadow projection origin to exact shadow-map texel grid to prevent ground edge shimmer
+          const halfTex = this.shadowSize * 0.5;
+          const ox = this.lightViewProjMat[12] * halfTex;
+          const oy = this.lightViewProjMat[13] * halfTex;
+          this.lightViewProjMat[12] += (Math.round(ox) - ox) / halfTex;
+          this.lightViewProjMat[13] += (Math.round(oy) - oy) / halfTex;
+
+          gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadowFbo);
+          gl.viewport(0, 0, this.shadowSize, this.shadowSize);
+          gl.clear(gl.DEPTH_BUFFER_BIT);
+          gl.colorMask(false, false, false, false);
+          gl.useProgram(this.depthProg);
+          gl.uniformMatrix4fv(this.depthLoc.uLightViewProj, false, this.lightViewProjMat);
+          gl.disableVertexAttribArray(this.litLoc.aNormal);
+          gl.disableVertexAttribArray(this.litLoc.aUv);
+          gl.disableVertexAttribArray(this.litLoc.aAo);
+          gl.enableVertexAttribArray(this.depthLoc.aPos);
+          for (let i = 0; i < this.worldBatches.length; i++) {
+            const batch = this.worldBatches[i];
+            gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
+            gl.vertexAttribPointer(this.depthLoc.aPos, 3, gl.FLOAT, false, 36, 0);
+            gl.drawArrays(gl.TRIANGLES, 0, batch.count);
+          }
+          gl.colorMask(true, true, true, true);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+          gl.viewport(0, 0, this.canvas.width, this.canvas.height);
+        }
+      }
+
       gl.clearColor(0.55, 0.68, 0.82, 1.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       this.lastBoundTex = null;
@@ -723,16 +1025,24 @@
       Mat4.perspective(fovRad, this.aspect, 0.14, 215.0, this.projMat);
       Mat4.multiply(this.projMat, this.viewMat, this.viewProjMat);
 
-      // 2. World Geometry Pass (ONLY 7 draw calls for the entire 85-box Dust-2 map!)
+      // 2. World Geometry Pass (Sample A Textures + Camera-Following PCF Soft Shadows!)
       gl.useProgram(this.litProg);
       const loc = this.litLoc;
       gl.uniformMatrix4fv(loc.uViewProj, false, this.viewProjMat);
+      gl.uniformMatrix4fv(loc.uLightViewProj, false, this.lightViewProjMat);
       gl.uniform3f(loc.uSunDir, SUN_DIR.x, SUN_DIR.y, SUN_DIR.z);
       gl.uniform3f(loc.uCamPos, camPos.x, camPos.y, camPos.z);
       gl.uniform1f(loc.uFogFactor, 1.0);
       gl.uniform1f(loc.uMuzzleFlash, 0.0);
       gl.uniform1f(loc.uUnlit, 0.0);
+      gl.uniform1f(loc.uUseShadow, useShadow ? 1.0 : 0.0);
+      gl.uniform1f(loc.uShadowTexel, 1.0 / this.shadowSize);
       this.lastUnlit = 0.0;
+      if (useShadow) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this.shadowTex);
+        gl.uniform1i(loc.uShadowMap, 1);
+      }
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(loc.uTex, 0);
 
@@ -745,6 +1055,71 @@
         gl.bindTexture(gl.TEXTURE_2D, batch.tex);
         this.lastBoundTex = batch.tex;
         gl.drawArrays(gl.TRIANGLES, 0, batch.count);
+      }
+
+      // 2a. Stylized Cel-Shaded Architectural Edge Ink Pass (1 draw call for all walls, crates & plaza borders!)
+      if (this.worldEdgesVbo && this.worldEdgesCount > 0 && this.edgeProg) {
+        gl.disableVertexAttribArray(loc.aNormal);
+        gl.disableVertexAttribArray(loc.aUv);
+        gl.disableVertexAttribArray(loc.aAo);
+        gl.useProgram(this.edgeProg);
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.worldEdgesVbo);
+        gl.enableVertexAttribArray(this.edgeLoc.aPos);
+        gl.vertexAttribPointer(this.edgeLoc.aPos, 3, gl.FLOAT, false, 0, 0);
+        gl.uniformMatrix4fv(this.edgeLoc.uViewProj, false, this.viewProjMat);
+        gl.uniform3f(this.edgeLoc.uCamPos, camPos.x, camPos.y, camPos.z);
+        gl.uniform3f(this.edgeLoc.uInkColor, 0.17, 0.12, 0.09);
+        gl.drawArrays(gl.LINES, 0, this.worldEdgesCount);
+        gl.disableVertexAttribArray(this.edgeLoc.aPos);
+      }
+
+      // 2b. Sample A 3D Trees & Detailed Market Stalls Pass + Stylized Cel Ink Outlines!
+      if (this.treeProg && (this.treeBuffers || this.stallBuffers)) {
+        gl.disableVertexAttribArray(loc.aPos);
+        gl.disableVertexAttribArray(loc.aNormal);
+        gl.disableVertexAttribArray(loc.aUv);
+        gl.disableVertexAttribArray(loc.aAo);
+        // Inverted-hull ink silhouette pass for 3D trees & market stalls (skipped on low quality for weak PCs)
+        if (this.quality !== 'low' && this.outlineProg) {
+          gl.useProgram(this.outlineProg);
+          gl.cullFace(gl.FRONT);
+          gl.uniformMatrix4fv(this.outlineLoc.uModel, false, this.identityMat);
+          gl.uniformMatrix4fv(this.outlineLoc.uViewProj, false, this.viewProjMat);
+          gl.uniform4f(this.outlineLoc.uInkColor, 0.15, 0.11, 0.08, 1.0);
+          const drawHull = (part, width) => {
+            if (!part || !part.count) return;
+            gl.uniform1f(this.outlineLoc.uOutlineWidth, width);
+            gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
+            gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.ibo);
+            const st = part.stride * 4;
+            gl.enableVertexAttribArray(this.outlineLoc.aPos);
+            gl.vertexAttribPointer(this.outlineLoc.aPos, 3, gl.FLOAT, false, st, 0);
+            gl.enableVertexAttribArray(this.outlineLoc.aNormal);
+            gl.vertexAttribPointer(this.outlineLoc.aNormal, 3, gl.FLOAT, false, st, 12);
+            gl.drawElements(gl.TRIANGLES, part.count, gl.UNSIGNED_INT, 0);
+          };
+          if (this.treeBuffers && this.treeBuffers.trees) drawHull(this.treeBuffers.trees, 0.030);
+          gl.disableVertexAttribArray(this.outlineLoc.aPos);
+          gl.disableVertexAttribArray(this.outlineLoc.aNormal);
+          gl.cullFace(gl.BACK);
+        }
+        gl.useProgram(this.treeProg);
+        gl.uniformMatrix4fv(this.treeLoc.uMVP, false, this.viewProjMat);
+        gl.uniform3f(this.treeLoc.uSunDir, SUN_DIR.x, SUN_DIR.y, SUN_DIR.z);
+        if (this.treeBuffers && global.Strike2TreeFix) {
+          global.Strike2TreeFix.drawTrees(gl, this.treeBuffers, this.treeLoc);
+        }
+        if (this.stallBuffers && global.Strike2StallFix) {
+          global.Strike2StallFix.drawStalls(gl, this.stallBuffers, this.treeLoc);
+        }
+        gl.disableVertexAttribArray(this.treeLoc.aPos);
+        gl.disableVertexAttribArray(this.treeLoc.aNormal);
+        gl.disableVertexAttribArray(this.treeLoc.aColor);
+        gl.enable(gl.BLEND);
+        gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+        gl.useProgram(this.litProg);
+      } else {
+        gl.useProgram(this.litProg);
       }
 
       // 3. Textured Round Bullet Impact Decals Pass (depthMask=false so overlapping round holes never clip!)
@@ -887,10 +1262,52 @@
         drawSub(meshSet.bolt, rootMat);
       }
 
+      // 4. Stylized Cel-Shaded Inverted-Hull Ink Outline for First-Person Weapons (crisp comic border around AK/AWP/Karambit!)
+      if (fogFactor < 0.01 && this.quality !== 'low' && this.outlineProg) {
+        gl.disableVertexAttribArray(vloc.aPos);
+        gl.disableVertexAttribArray(vloc.aNormal);
+        gl.disableVertexAttribArray(vloc.aColor);
+        gl.useProgram(this.outlineProg);
+        gl.cullFace(gl.FRONT);
+        gl.uniformMatrix4fv(this.outlineLoc.uViewProj, false, viewProjMat);
+        gl.uniform1f(this.outlineLoc.uOutlineWidth, 0.0022);
+        gl.uniform4f(this.outlineLoc.uInkColor, 0.10, 0.09, 0.09, 1.0);
+        const drawSubOutline = (sub, mat) => {
+          if (!sub || !sub.indexCount) return;
+          gl.bindBuffer(gl.ARRAY_BUFFER, sub.vbo);
+          gl.enableVertexAttribArray(this.outlineLoc.aPos);
+          gl.vertexAttribPointer(this.outlineLoc.aPos, 3, gl.FLOAT, false, 40, 0);
+          gl.enableVertexAttribArray(this.outlineLoc.aNormal);
+          gl.vertexAttribPointer(this.outlineLoc.aNormal, 3, gl.FLOAT, false, 40, 12);
+          gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sub.ibo);
+          gl.uniformMatrix4fv(this.outlineLoc.uModel, false, mat);
+          gl.drawElements(gl.TRIANGLES, sub.indexCount, gl.UNSIGNED_SHORT, 0);
+        };
+        drawSubOutline(meshSet.body, rootMat);
+        if (magDrop > 0.002) {
+          Mat4.composeTRS(0, -magDrop * 0.24, 0, -magDrop * 0.25, 0, 0, 1, 1, 1, this.tmpMat);
+          Mat4.multiply(rootMat, this.tmpMat, this.tmpMat2);
+          drawSubOutline(meshSet.mag, this.tmpMat2);
+        } else {
+          drawSubOutline(meshSet.mag, rootMat);
+        }
+        if (boltSlide > 0.002) {
+          Mat4.composeTRS(0, 0, boltSlide * 0.075, 0, 0, 0, 1, 1, 1, this.tmpMat);
+          Mat4.multiply(rootMat, this.tmpMat, this.tmpMat2);
+          drawSubOutline(meshSet.bolt, this.tmpMat2);
+        } else {
+          drawSubOutline(meshSet.bolt, rootMat);
+        }
+        gl.disableVertexAttribArray(this.outlineLoc.aPos);
+        gl.disableVertexAttribArray(this.outlineLoc.aNormal);
+        gl.cullFace(gl.BACK);
+      } else {
+        gl.disableVertexAttribArray(vloc.aPos);
+        gl.disableVertexAttribArray(vloc.aNormal);
+        gl.disableVertexAttribArray(vloc.aColor);
+      }
+
       // Restore litProg cleanly
-      gl.disableVertexAttribArray(vloc.aPos);
-      gl.disableVertexAttribArray(vloc.aNormal);
-      gl.disableVertexAttribArray(vloc.aColor);
       gl.useProgram(this.litProg);
       this.bindLitAttributes(this.cubeVbo);
     }
@@ -989,11 +1406,6 @@
         const crouchLegY = bot.crouching ? -0.14 : 0;
         const isReloading = bot.reloadTimer > 0;
 
-        this.drawEnemyMeshPart(parts.legL, parts.legL.pivot[0], parts.legL.pivot[1] + legLift + crouchLegY, parts.legL.pivot[2], strideL, 0, 0, this.cTemp, palTex);
-        this.drawEnemyMeshPart(parts.legR, parts.legR.pivot[0], parts.legR.pivot[1] + legLift + crouchLegY, parts.legR.pivot[2], strideR, 0, 0, this.cTemp, palTex);
-        this.drawEnemyMeshPart(parts.torso, 0, ty, 0, 0, 0, 0, this.cTemp, palTex);
-        this.drawEnemyMeshPart(parts.head, parts.head.pivot[0], parts.head.pivot[1] + ty, parts.head.pivot[2], flinchX, 0, 0, this.cTemp, palTex);
-
         // Two-handed rifle + arms rig: subtle run sway, shooting recoil kick, reload tilt, flash blind!
         let rigRx = kick * 0.22;
         let rigRy = Math.sin(bot.walkCycle) * 0.04 * bot.moveFactor;
@@ -1007,6 +1419,51 @@
           rigRx = 0.22 * rp; rigRy = -0.25 * rp; rigRz = 0.48 * rp; rigYOff -= 0.06 * rp;
         }
         const wp = parts.weaponRig;
+
+        // Team-colored distance-scaled cel outline (T = deep crimson #8e2318, CT = deep teal #14524c) for crisp readability against sand walls!
+        if (this.quality !== 'low' && this.outlineProg && alpha > 0.65) {
+          const bDist = Math.hypot(bot.x - this.curCamPos.x, bot.z - this.curCamPos.z);
+          const outW = bDist <= 6 ? 0.015 : Math.max(0.006, 0.015 * Math.sqrt(6 / bDist));
+          const gl = this.gl;
+          gl.disableVertexAttribArray(this.litLoc.aPos);
+          gl.disableVertexAttribArray(this.litLoc.aNormal);
+          gl.disableVertexAttribArray(this.litLoc.aUv);
+          gl.disableVertexAttribArray(this.litLoc.aAo);
+          gl.useProgram(this.outlineProg);
+          gl.cullFace(gl.FRONT);
+          gl.uniformMatrix4fv(this.outlineLoc.uViewProj, false, this.viewProjMat);
+          gl.uniform1f(this.outlineLoc.uOutlineWidth, outW);
+          if (isCT) gl.uniform4f(this.outlineLoc.uInkColor, 0.078, 0.322, 0.298, alpha);
+          else gl.uniform4f(this.outlineLoc.uInkColor, 0.557, 0.137, 0.094, alpha);
+          const drawCharOut = (part, lx, ly, lz, rx, ry, rz) => {
+            if (!part || !part.count) return;
+            Mat4.composeTRS(lx, ly, lz, rx, ry, rz, 1, 1, 1, this.tmpMat);
+            Mat4.multiply(this.botRootMat, this.tmpMat, this.tmpMat2);
+            gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
+            gl.enableVertexAttribArray(this.outlineLoc.aPos);
+            gl.vertexAttribPointer(this.outlineLoc.aPos, 3, gl.FLOAT, false, 36, 0);
+            gl.enableVertexAttribArray(this.outlineLoc.aNormal);
+            gl.vertexAttribPointer(this.outlineLoc.aNormal, 3, gl.FLOAT, false, 36, 12);
+            gl.uniformMatrix4fv(this.outlineLoc.uModel, false, this.tmpMat2);
+            gl.drawArrays(gl.TRIANGLES, 0, part.count);
+          };
+          drawCharOut(parts.legL, parts.legL.pivot[0], parts.legL.pivot[1] + legLift + crouchLegY, parts.legL.pivot[2], strideL, 0, 0);
+          drawCharOut(parts.legR, parts.legR.pivot[0], parts.legR.pivot[1] + legLift + crouchLegY, parts.legR.pivot[2], strideR, 0, 0);
+          drawCharOut(parts.torso, 0, ty, 0, 0, 0, 0);
+          drawCharOut(parts.head, parts.head.pivot[0], parts.head.pivot[1] + ty, parts.head.pivot[2], flinchX, 0, 0);
+          drawCharOut(wp, wp.pivot[0], wp.pivot[1] + ty + rigYOff, wp.pivot[2] + rigZOff, rigRx, rigRy, rigRz);
+          gl.disableVertexAttribArray(this.outlineLoc.aPos);
+          gl.disableVertexAttribArray(this.outlineLoc.aNormal);
+          gl.cullFace(gl.BACK);
+          gl.useProgram(this.litProg);
+          this.lastBoundTex = null;
+          this.lastUnlit = -1;
+        }
+
+        this.drawEnemyMeshPart(parts.legL, parts.legL.pivot[0], parts.legL.pivot[1] + legLift + crouchLegY, parts.legL.pivot[2], strideL, 0, 0, this.cTemp, palTex);
+        this.drawEnemyMeshPart(parts.legR, parts.legR.pivot[0], parts.legR.pivot[1] + legLift + crouchLegY, parts.legR.pivot[2], strideR, 0, 0, this.cTemp, palTex);
+        this.drawEnemyMeshPart(parts.torso, 0, ty, 0, 0, 0, 0, this.cTemp, palTex);
+        this.drawEnemyMeshPart(parts.head, parts.head.pivot[0], parts.head.pivot[1] + ty, parts.head.pivot[2], flinchX, 0, 0, this.cTemp, palTex);
         this.drawEnemyMeshPart(wp, wp.pivot[0], wp.pivot[1] + ty + rigYOff, wp.pivot[2] + rigZOff, rigRx, rigRy, rigRz, this.cTemp, palTex);
 
         // Render high-detail GLB weapon held directly inside the character's two-handed weaponRig!
@@ -1229,6 +1686,7 @@
       gl.uniform3f(loc.uSunDir, 0.35, 0.80, 0.48);
       gl.uniform1f(loc.uFogFactor, 0.0);
       gl.uniform1f(loc.uMuzzleFlash, muzzleFlash || 0.0);
+      gl.uniform1f(loc.uUseShadow, 0.0);
 
       this.bindLitAttributes(this.cubeVbo);
 

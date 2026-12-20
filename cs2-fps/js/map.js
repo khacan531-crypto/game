@@ -73,20 +73,20 @@
     boxes.push(box(-57.5, 0, -60.5,  57.5, WALL_H, -57.5, 'sandstone'));
     boxes.push(box(-57.5, 0,  57.5,  57.5, WALL_H,  60.5, 'sandstone'));
 
-    // Road strips (subtle stone walkways)
-    boxes.push(box(-5.0,  0, -46.0,  5.0,  0.03, 46.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
-    boxes.push(box(-50.0, 0, -5.0,   50.0, 0.03,  5.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
-    boxes.push(box(-43.0, 0, -48.5,  37.0, 0.03, -39.5, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
-    boxes.push(box(-37.0, 0,  39.5,  43.0, 0.03,  48.5, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
-    boxes.push(box(-52.0, 0, -44.0, -44.0, 0.03,  32.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
-    boxes.push(box( 44.0, 0, -32.0,  52.0, 0.03,  44.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
+    // Road strips (staggered heights 0.055 vs 0.062 so intersecting walkways NEVER z-fight while moving!)
+    boxes.push(box(-5.0,  0, -46.0,  5.0,  0.055, 46.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
+    boxes.push(box(-50.0, 0, -5.0,   50.0, 0.062,  5.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
+    boxes.push(box(-43.0, 0, -48.5,  37.0, 0.062, -39.5, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
+    boxes.push(box(-37.0, 0,  39.5,  43.0, 0.062,  48.5, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
+    boxes.push(box(-52.0, 0, -44.0, -44.0, 0.055,  32.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
+    boxes.push(box( 44.0, 0, -32.0,  52.0, 0.055,  44.0, 'concrete', { uvScale: 0.25, groundAO: false, radar: false }));
 
     // 3. Site A (NE — Sân Ốc Đảo) & Site B (SW — Chợ Vòm) Painted Floor Stencils
-    boxes.push(box(38.0, 0.01, -46.0, 45.0, 0.04, -39.0, 'siteA', { stretchUV: true, groundAO: false, radar: false }));
-    boxes.push(box(-45.0, 0.01, 39.0, -38.0, 0.04, 46.0, 'siteB', { stretchUV: true, groundAO: false, radar: false }));
+    boxes.push(box(38.0, 0.01, -46.0, 45.0, 0.075, -39.0, 'siteA', { stretchUV: true, groundAO: false, radar: false }));
+    boxes.push(box(-45.0, 0.01, 39.0, -38.0, 0.075, 46.0, 'siteB', { stretchUV: true, groundAO: false, radar: false }));
 
     // 4. Mid — Kênh Cạn (Oasis Canal X=[20, 28], Z=[-22, 38]) + 2 Walkable Stone Bridges
-    boxes.push(box(20.2, 0.01, -22.0, 27.8, 0.05, 38.0, 'canalWater', { uvScale: 0.35, groundAO: false, radar: true }));
+    boxes.push(box(20.2, 0.01, -22.0, 27.8, 0.08, 38.0, 'canalWater', { uvScale: 0.35, groundAO: false, radar: true }));
     boxes.push(box(19.2, 0, -22.0, 20.2, 0.26, 38.0, 'concrete', { uvScale: 0.4 }));
     boxes.push(box(27.8, 0, -22.0, 28.8, 0.26, 38.0, 'concrete', { uvScale: 0.4 }));
     // Bridge 0 (Ngã Tư East -> Long A) with smooth 0.30m step-ups
@@ -171,27 +171,22 @@
     boxes.push(box(-55.0, 23.7, -55.0, -49.0, 28.5, -49.0, 'canalWater', { radar: false }));
 
     // 10. Market Stalls & Awnings (Ngã Tư, Ngõ Bazaar, Đại lộ Nam)
-    stallAt(boxes,   5.8,   6.6,  10.2,   9.4, false);
-    stallAt(boxes, -10.2,  -9.4,  -5.8,  -6.6, true);
+    stallAt(boxes,   3.9,   5.9,   5.9,   8.7, false);
+    stallAt(boxes,  -5.9,  -8.7,  -3.9,  -5.9, true);
     stallAt(boxes, -46.2, -17.4, -41.8, -14.6, false);
     stallAt(boxes,  13.8, -41.4,  18.2, -38.6, true);
     stallAt(boxes, -18.2,  38.6, -13.8,  41.4, false);
-    stallAt(boxes,   5.8, -33.4,  10.2, -30.6, true);
+    stallAt(boxes,   3.4, -33.4,   5.6, -30.6, true);
     // Ngõ Bazaar zig-zag stalls (no tunnel!)
     stallAt(boxes, -52.5, -36.3, -49.3, -31.7, false);
     stallAt(boxes, -46.7, -28.3, -43.5, -23.7, true);
-    stallAt(boxes, -46.7, -12.3, -43.5,  -7.7, true);
     stallAt(boxes, -52.5,  -4.3, -49.3,   0.3, false);
     stallAt(boxes, -46.7,   3.7, -43.5,   8.3, true);
     stallAt(boxes, -52.5,  11.7, -49.3,  16.3, false);
     stallAt(boxes, -46.7,  19.7, -43.5,  24.3, true);
-    // Đại lộ Nam zig-zag stalls
-    stallAt(boxes, -26.3,  38.9, -21.7,  41.5, true);
-    stallAt(boxes, -15.3,  46.5, -10.7,  49.1, false);
+    // Đại lộ Nam stalls (spaced cleanly for clear sightlines)
     stallAt(boxes,  -4.3,  38.9,   0.3,  41.5, true);
-    stallAt(boxes,   6.7,  46.5,  11.3,  49.1, false);
     stallAt(boxes,  17.7,  38.9,  22.3,  41.5, true);
-    stallAt(boxes,  28.7,  46.5,  33.3,  49.1, false);
 
     // 11. 20 A-02 Wallbangable Wooden Cover Crates
     crateAt(boxes,  38.0, 0, -34.0, 2.4, 2.4, 2.4);
